@@ -1,7 +1,7 @@
 {
   "name": "Telegram聊天记录筛选",
   "entry": "index.tsx",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "icon": "paperplane.fill",
   "color": "#1685CA",
   "description": "Export Telegram channel history and filter chat records on iPhone.",

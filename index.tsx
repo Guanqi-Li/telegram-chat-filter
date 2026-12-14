@@ -528,8 +528,6 @@ function ExporterView({ runtime, saved, startupError }: {
         navigationTitle={statusState.value} navigationBarTitleDisplayMode="inline"
         toolbar={{
           cancellationAction: <Button title="筛选" action={() => { void goBack() }} />,
-          primaryAction: Script.supportsMinimization() ?
-            <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
         }}>
         <HStack spacing={14} padding={16}
           frame={{ maxWidth: "infinity", alignment: "leading" }}
@@ -640,8 +638,6 @@ function ExporterView({ runtime, saved, startupError }: {
         cancellationAction: <Button
           title="返回"
           action={() => { void goBack() }} />,
-        primaryAction: Script.supportsMinimization() ?
-          <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
         keyboard: <HStack padding>
           <Spacer />
           <Button title="完成" action={() => hideKeyboard()} />
