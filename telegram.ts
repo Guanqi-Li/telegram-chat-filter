@@ -227,12 +227,13 @@ export class Telegram {
     }
   }
 
-  async channels(onBatch: (channels: Channel[]) => void) {
+  async channels(onBatch: (channels: Channel[]) => void, signal?: AbortSignal) {
     await this.connect()
     const found = new Map<string, Channel>()
     for (const archived of [false, true]) {
       let sinceUpdate = 0
       for await (const { entity, inputEntity } of this.client.iterDialogs({ archived })) {
+        if (signal?.aborted) return
         if (entity instanceof Api.Channel && entity.broadcast && !entity.left &&
             inputEntity instanceof Api.InputPeerChannel) {
           const id = entity.id.toString()

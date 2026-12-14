@@ -22,15 +22,22 @@ export async function readHistory(client: Telegram, channel: Channel, account: s
                                   progress: (state: Checkpoint, wait: number) => void) {
   let state = archive.read()
   let waitUntil = Date.now() + waitRemaining(account) * 1000
+  let reported = ""
+  const report = (wait: number) => {
+    const key = `${state.pages}/${state.count}/${state.complete}/${wait}`
+    if (key === reported) return
+    reported = key
+    progress(state, wait)
+  }
   while (!state.complete) {
     if (signal.aborted) return
     const seconds = Math.ceil((waitUntil - Date.now()) / 1000)
     if (seconds > 0) {
-      progress(state, seconds)
+      report(seconds)
       await sleep(1000, signal)
       continue
     }
-    progress(state, 0)
+    report(0)
     try {
       const page = await client.history(channel, state.cursor, signal)
       if (signal.aborted) return
@@ -42,7 +49,7 @@ export async function readHistory(client: Telegram, channel: Channel, account: s
       waitUntil = Date.now() + (wait + 1) * 1000
       continue
     }
-    progress(state, 0)
+    report(0)
     if (!state.complete) await sleep(1000, signal)
   }
 }
