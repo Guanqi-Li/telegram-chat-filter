@@ -499,7 +499,7 @@ function ExporterView({ runtime, saved, startupError }: {
         <Section>
           <HStack spacing={14}>
             <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
-              font="largeTitle" tint="systemBlue" />
+              font="largeTitle" foregroundStyle="systemBlue" />
             <VStack alignment="leading" spacing={3}>
               <Text font="title3">{login ? login.label : "未登录"}</Text>
               <Text font="caption" foregroundStyle="secondaryLabel">
@@ -509,7 +509,6 @@ function ExporterView({ runtime, saved, startupError }: {
             <Spacer />
           </HStack>
           {!login && <Button title="登录 Telegram" systemImage="person.badge.key"
-            buttonStyle="borderedProminent" controlSize="large"
             {...pressStyle("login")}
             action={press("login", () => openCredentials("login"))} />}
         </Section>
@@ -519,7 +518,7 @@ function ExporterView({ runtime, saved, startupError }: {
             <Menu label={
               <HStack spacing={12}>
                 <Image systemName="megaphone.fill" font="title3" tint="systemOrange" />
-                <Text font="headline">{selected ? selected.name : "请选择频道"}</Text>
+                <Text font="headline" foregroundStyle="label">{selected ? selected.name : "请选择频道"}</Text>
                 <Spacer />
                 <Image systemName="chevron.up.chevron.down" font="caption"
                   foregroundStyle="secondaryLabel" />
@@ -557,11 +556,9 @@ function ExporterView({ runtime, saved, startupError }: {
           {!exporting && <Button
             title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
             systemImage="arrow.down.circle.fill"
-            buttonStyle="borderedProminent" controlSize="large"
             {...pressStyle("fetch")}
             disabled={!selected || busy} action={press("fetch", start)} />}
           {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
-            buttonStyle="bordered" controlSize="large"
             {...pressStyle("pause")}
             action={press("pause", () => runtime.work?.abort())} />}
           {(hasProgress || complete) && <Button
@@ -569,7 +566,6 @@ function ExporterView({ runtime, saved, startupError }: {
             {...pressStyle("erase")}
             disabled={busy && !exporting} action={press("erase", erase)} />}
           <Button title="保存" systemImage="square.and.arrow.down"
-            buttonStyle="bordered" controlSize="large"
             {...pressStyle("save")}
             disabled={busy || !complete} action={press("save", save)} />
           {!complete && selected &&
@@ -677,7 +673,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.4.0 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.4.1 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
