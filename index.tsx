@@ -1,5 +1,5 @@
 import {
-  Button, ForEach, HStack, Image, Label, List, Navigation, NavigationStack,
+  Button, HStack, Image, Label, List, Navigation, NavigationStack,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useObservable, useState,
 } from "scripting"
@@ -558,7 +558,7 @@ function ExporterView({ runtime, saved, startupError }: {
         <Section header={<Text>{`已加入的频道（${channels.value.length}）`}</Text>}
           footer={channels.value.length > 100 && !query ?
             <Text>频道较多，只显示前 100 个，用上方搜索找其余频道。</Text> : undefined}>
-          <ForEach data={visibleChannels} builder={(channel: Channel) =>
+          {visibleChannels.value.map(channel =>
             <Button key={channel.id} action={() => select(channel)}>
               <HStack spacing={8}>
                 <Text>{channel.name}</Text>
@@ -569,7 +569,7 @@ function ExporterView({ runtime, saved, startupError }: {
                 {channel.id === selected?.id &&
                   <Image systemName="checkmark.circle.fill" />}
               </HStack>
-            </Button>} />
+            </Button>)}
           {!visibleChannels.value.length && <Text foregroundStyle="secondaryLabel">
             {operation === "channels" ? "正在读取…" :
               query ? "没有符合搜索的频道。" : "暂无频道，点上方刷新试试。"}
@@ -668,7 +668,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.2.1 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.2.2 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
