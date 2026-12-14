@@ -13,9 +13,11 @@ import {
   saveSecret, sessionExpired, validAPI, waitSeconds,
 } from "./telegram"
 import type { Channel, Credentials, SavedLogin } from "./telegram"
+import { FilterHome } from "./filter"
+import type { LatestExport } from "./filter"
 
 type Operation = "login" | "channels" | "export" | "save" | "settings" | "signout" | "erase"
-type Page = "home" | "settings" | "login" | "api"
+type Page = "filter" | "home" | "settings" | "login" | "api"
 type Notice = { kind: "info" | "error" | "success"; text: string }
 
 const OPERATION_LABEL: Record<Operation, string> = {
@@ -52,7 +54,7 @@ function ExporterView({ runtime, saved, startupError }: {
   // State that changes from async callbacks (login prompts, export progress,
   // notices) lives in Observables so updates reliably reach the native UI.
   const loginState = useObservable<SavedLogin | null>(saved)
-  const pageState = useObservable<Page>("home")
+  const pageState = useObservable<Page>("filter")
   const operationState = useObservable<Operation | undefined>(undefined)
   const selectedState = useObservable<Channel | null>(null)
   const checkpointState = useObservable<Checkpoint | null>(null)
@@ -66,7 +68,13 @@ function ExporterView({ runtime, saved, startupError }: {
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
   const channels = useObservable<Channel[]>([])
   const statusState = useObservable<string>(
-    saved ? "正在获取频道列表…" : "Telegram 频道导出")
+    saved ? "正在获取频道列表…" : "导出聊天记录")
+  const latestState = useObservable<LatestExport | null>(() => {
+    try {
+      const v = Storage.get<LatestExport>("telegram.latestExport.v1")
+      return v && typeof v.path === "string" ? v : null
+    } catch { return null }
+  })
   const [apiId, setApiId] = useState("")
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
@@ -109,7 +117,7 @@ function ExporterView({ runtime, saved, startupError }: {
     statusState.setValue(text)
     if (revert) setTimeout(() => {
       if (statusState.value === text && !runtime.operation)
-        statusState.setValue("Telegram 频道导出")
+        statusState.setValue("导出聊天记录")
     }, 4000)
   }
 
@@ -416,7 +424,14 @@ function ExporterView({ runtime, saved, startupError }: {
     perform("save", "文件保存失败，请检查剩余空间。", async () => {
       const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
       const file = await saveJsonToDocuments(archive, selected)
-      toast(`已保存到 Scripting 文档目录：${file}`)
+      const latest: LatestExport = {
+        path: join(FileManager.documentsDirectory, file), name: file,
+        version: Date.now(),
+      }
+      try { Storage.set("telegram.latestExport.v1", latest) } catch { /* optional */ }
+      latestState.setValue(latest)
+      toast(`已保存：${file}，已载入筛选`)
+      pageState.setValue("filter")
     })
   }
 
@@ -439,7 +454,7 @@ function ExporterView({ runtime, saved, startupError }: {
       updateChannels([])
       selectedState.setValue(null)
       checkpointState.setValue(null)
-      statusState.setValue("Telegram 频道导出")
+      statusState.setValue("导出聊天记录")
       pageState.setValue("home")
       show("success", serverConfirmed ? "本机登录会话已清除。" :
         "本机登录会话已清除。Telegram 未确认撤销，请在 Telegram 的「设置 → 设备」中结束此会话。")
@@ -460,7 +475,9 @@ function ExporterView({ runtime, saved, startupError }: {
 
   async function goBack() {
     hideKeyboard()
+    if (page === "filter") { dismiss(); return }
     if (page === "home") {
+      if (!exporting) { pageState.setValue("filter"); return }
       if (exporting && !await Dialog.confirm({
         title: "导出还在进行",
         message: "关闭脚本会暂停导出，已读到的分页保存在断点里，下次打开可以继续。",
@@ -481,15 +498,25 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   const titles: Record<Page, string> = {
-    home: "Telegram 频道导出", settings: "设置",
+    filter: "聊天记录筛选", home: "导出聊天记录", settings: "设置",
     login: "登录 Telegram", api: "Telegram API 配置",
   }
+  const channelsRequested = { current: false }
   useEffect(() => {
-    if (saved) setTimeout(loadChannels, 600)
-  }, [])
+    if (page === "home" && saved && !channelsRequested.current) {
+      channelsRequested.current = true
+      setTimeout(loadChannels, 400)
+    }
+  }, [page])
   const complete = !!checkpoint?.complete
   const hasProgress = !!checkpoint?.pages
 
+  if (page === "filter") {
+    return <NavigationStack>
+      <FilterHome latest={latestState.value}
+        onExport={() => pageState.setValue("home")} />
+    </NavigationStack>
+  }
   return <NavigationStack>
     <List navigationTitle={page === "home" ? statusState.value : titles[page]}
       toast={{
@@ -500,7 +527,7 @@ function ExporterView({ runtime, saved, startupError }: {
       scrollDismissesKeyboard="immediately"
       toolbar={{
         cancellationAction: <Button
-          title={page === "home" ? "关闭" : "返回"}
+          title={page === "home" ? "筛选" : "返回"}
           action={() => { void goBack() }} />,
         primaryAction: page === "home" && Script.supportsMinimization() ?
           <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
@@ -533,13 +560,14 @@ function ExporterView({ runtime, saved, startupError }: {
 
         <Section>
           {channels.value.length ?
-            <Menu label={
-              <HStack spacing={12}>
-                <Image systemName="megaphone.fill" font="title3" tint="systemOrange" />
-                <Text font="headline" foregroundStyle="label">{selected ? selected.name : "请选择频道"}</Text>
+            <Menu buttonStyle="plain" label={
+              <HStack spacing={10} padding={{ horizontal: 14 }}
+                frame={{ maxWidth: "infinity", height: 44 }}
+                contentShape="capsule" glassEffect={{ type: "rect", cornerRadius: 22 }}>
+                <Image systemName="megaphone.fill" foregroundStyle="systemOrange" />
+                <Text foregroundStyle="accentColor" lineLimit={1}>{selected ? selected.name : "请选择频道"}</Text>
                 <Spacer />
-                <Image systemName="chevron.up.chevron.down" font="caption"
-                  foregroundStyle="secondaryLabel" />
+                <Image systemName="chevron.down" font="caption" foregroundStyle="accentColor" />
               </HStack>}>
               {channels.value.map(channel =>
                 <Button key={channel.id} title={channel.name}
@@ -571,21 +599,23 @@ function ExporterView({ runtime, saved, startupError }: {
                 hasProgress ? "有可继续的本地断点" : "将从最新消息读到最早可见的历史"}
             </Text>
           </VStack>
-          {!exporting && <Button
-            title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
-            systemImage="arrow.down.circle.fill"
-            {...pressStyle("fetch")}
-            disabled={!selected || busy} action={press("fetch", start)} />}
-          {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
-            {...pressStyle("pause")}
-            action={press("pause", () => runtime.work?.abort())} />}
+          <HStack spacing={10}>
+            {!exporting && <Button
+              title={hasProgress && !complete ? "继续获取" : "获取聊天记录"}
+              systemImage="arrow.down.circle.fill" buttonStyle="glass"
+              frame={{ maxWidth: "infinity", height: 44 }}
+              disabled={!selected || busy} action={start} />}
+            {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
+              buttonStyle="glass" frame={{ maxWidth: "infinity", height: 44 }}
+              action={() => runtime.work?.abort()} />}
+            <Button title="保存" systemImage="square.and.arrow.down"
+              buttonStyle="glass" frame={{ maxWidth: "infinity", height: 44 }}
+              disabled={busy || !complete} action={save} />
+          </HStack>
           {(hasProgress || complete) && <Button
             title="清除本频道进度…" systemImage="trash" role="destructive"
             {...pressStyle("erase")}
             disabled={busy && !exporting} action={press("erase", erase)} />}
-          <Button title="保存" systemImage="square.and.arrow.down"
-            {...pressStyle("save")}
-            disabled={busy || !complete} action={press("save", save)} />
           {!complete && selected &&
             <Text font="caption" foregroundStyle="secondaryLabel">
               获取完成后可保存为 JSON 到 Scripting 文档目录，文件名为频道名。
@@ -691,7 +721,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.5.1 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 2.0.0 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
@@ -714,7 +744,7 @@ async function main() {
     })
   } catch {
     await Dialog.alert({
-      title: "Telegram 频道导出",
+      title: "Telegram",
       message: "脚本界面启动失败，请更新 Scripting 后重试。",
       buttonLabel: "好",
     })

@@ -1,11 +1,11 @@
 {
-  "name": "Telegram Channel Exporter",
+  "name": "Telegram",
   "entry": "index.tsx",
-  "version": "1.5.1",
-  "icon": "text.document",
+  "version": "2.0.0",
+  "icon": "paperplane.fill",
   "color": "#1685CA",
-  "description": "Export text history from Telegram channels on iPhone.",
-  "localizedNames": { "zh": "Telegram 频道导出", "en": "Telegram Channel Exporter" },
-  "localizedDescriptions": { "zh": "导出 Telegram 频道文字历史，支持断点续传。" },
+  "description": "Export Telegram channel history and filter chat records on iPhone.",
+  "localizedNames": { "zh": "Telegram", "en": "Telegram" },
+  "localizedDescriptions": { "zh": "导出 Telegram 频道聊天记录并按关键词筛选，点行直达原消息。" },
   "runInApp": true
 }

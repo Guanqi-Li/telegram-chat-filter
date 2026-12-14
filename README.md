@@ -1,14 +1,16 @@
-# Telegram 频道导出
+# Telegram
 
-在 iPhone 的 Scripting 中导出当前账号已经加入的公开频道、私人频道，包括归档列表里的频道。
+在 iPhone 的 Scripting 中导出 Telegram 频道聊天记录，并按关键词筛选仓库与内容，点行直达原消息。主界面是聊天记录筛选，点「导出」进入导出界面；导出保存后自动回到主界面并载入最新文件，也可以手动导入任意 Telegram JSON（包括桌面版导出的）。
 
-## 安装
+## 筛选
 
-1. 安装或更新 Scripting。脚本以 **Scripting 3.2.2 或更新版本**的原生 TCP 与文件接口为目标。
-2. 把项目 ZIP 保存到 iOS「文件」App，在 Scripting 的脚本导入入口选择 ZIP。如果界面提供的是项目文件夹导入，先在「文件」中解压，再选择包含 `script.json` 的 `Telegram-Channel-Exporter` 文件夹。也可以把解压后的完整文件夹复制到 Scripting 的脚本目录，回到 Scripting 的脚本列表打开。
-3. 运行 **Telegram 频道导出**。项目已内置 Telegram 客户端模块，可以直接运行入口 `index.tsx`，手机上无需安装 npm 包。
+- 顶部液态玻璃下拉框选择筛选项，旁边可新增、管理筛选项（名称 + 关键词，多个关键词空格分隔，命中任意一个即可）。
+- 结果两列显示「仓库 / 内容」，仓库名含「休息」整行标红；点击任一行跳转到对应 Telegram 消息或仓库目录链接。
+- 导出后默认载入最新保存的文件；「导入」可手动选择其他 JSON 文件。筛选项与上次文件保存在本机。
 
-## 使用
+## 导出
+
+### 导出步骤
 
 1. 在 [my.telegram.org](https://my.telegram.org/) 的 **API development tools** 获取自己的 API ID 和 API Hash。
 2. 在脚本内点「登录 Telegram」，输入 API 配置、带国际区号的手机号，以及 Telegram 发给你的验证码。启用了两步验证的账号会另行提示输入密码。
@@ -171,3 +173,7 @@
 ### 1.5.1
 
 - 修复 text_link 超链接可能丢失 href：实体识别改用 className 判断（打包后 instanceof 可能失效）；text_entities 补齐 plain 段，与 Desktop 完全一致。需重新获取聊天记录后保存。
+
+### 2.0.0
+
+- 合并「仓库筛选」：项目改名为 Telegram，主界面为聊天记录筛选（原液态玻璃界面），「导出」按钮进入导出界面；导出保存后自动回到主界面并载入最新文件，也可手动导入。导出界面同步改为液态玻璃风格（频道下拉胶囊、玻璃按钮）。
