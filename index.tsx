@@ -31,6 +31,7 @@ function hideKeyboard() {
 }
 
 type Runtime = {
+  lastAsyncNav?: { from: Page; at: number }
   client?: Telegram
   work?: AbortController
   channelsWork?: AbortController
@@ -161,21 +162,11 @@ function ExporterView({ runtime, saved, startupError }: {
     })
   }
 
-  async function connection(account: SavedLogin, signal?: AbortSignal) {
+  async function connection(account: SavedLogin, _signal?: AbortSignal) {
     if (runtime.client) return runtime.client
     const client = new Telegram(account, account.session)
     runtime.client = client
-    try {
-      const current = await client.restore(signal)
-      if (current.account !== account.account) {
-        throw new Error("本机会话对应的 Telegram 账号发生变化，请清除会话后重新登录。")
-      }
-      if (current.session !== account.session) saveSecret(LOGIN_KEY, current)
-      return client
-    } catch (error) {
-      await closeClient(runtime)
-      throw error
-    }
+    return client
   }
 
   function signIn() {
@@ -187,6 +178,12 @@ function ExporterView({ runtime, saved, startupError }: {
       try { existing = loadLogin() } catch { existing = null }
       if (existing) {
         loginState.setValue(existing)
+        await Dialog.alert({
+          title: "已登录",
+          message: `已恢复本机保存的登录会话：${existing.label}`,
+          buttonLabel: "好",
+        })
+        runtime.lastAsyncNav = { from: "login", at: Date.now() }
         pageState.setValue("home")
         show("success", "已恢复本机保存的登录会话。")
         return
@@ -221,6 +218,12 @@ function ExporterView({ runtime, saved, startupError }: {
           loginState.setValue(account)
           setApiHash("")
           setPhone("")
+          await Dialog.alert({
+            title: "登录成功",
+            message: `已登录：${account.label}。点「好」回到主页，再点「选择频道」。`,
+            buttonLabel: "好",
+          })
+          runtime.lastAsyncNav = { from: "login", at: Date.now() }
           pageState.setValue("home")
           show("success", "登录成功。")
         }
@@ -402,6 +405,15 @@ function ExporterView({ runtime, saved, startupError }: {
 
   async function goBack() {
     hideKeyboard()
+    if (page === "home" && runtime.lastAsyncNav &&
+        Date.now() - runtime.lastAsyncNav.at < 8000) {
+      // The native view may still show the previous page; this tap meant
+      // 返回, not 关闭. Re-assert home instead of dismissing the script.
+      delete runtime.lastAsyncNav
+      pageState.setValue("home")
+      show("info", "已回到主页。")
+      return
+    }
     if (page === "home") {
       if (exporting && !await Dialog.confirm({
         title: "导出还在进行",
@@ -660,7 +672,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.8 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.9 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
