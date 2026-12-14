@@ -81,7 +81,7 @@ export async function saveFile(archive: Archive, channel: Channel, format: Forma
     const local = join(temporary, fileName)
     const file = FileEntity.openNewForWriting(local)
     try {
-      await archive.writeOutput(channel.name, format, text => {
+      await archive.writeOutput(exportChannel(channel), format, text => {
         const bytes = Data.fromRawString(text, "utf-8")
         if (!bytes) throw new Error("无法将导出内容编码为 UTF-8。")
         file.write(bytes)
@@ -112,11 +112,19 @@ export async function saveJsonToDocuments(archive: Archive, channel: Channel) {
   const path = join(FileManager.documentsDirectory, fileName)
   const fd = openSync(path, "w")
   try {
-    await archive.writeOutput(channel.name, "json", text => {
+    await archive.writeOutput(exportChannel(channel), "json", text => {
       writeSync(fd, text)
     }, () => {})
   } finally {
     closeSync(fd)
   }
   return fileName
+}
+
+function exportChannel(channel: Channel) {
+  return {
+    name: channel.name,
+    type: channel.username ? "public_channel" : "private_channel",
+    id: Number(channel.id),
+  }
 }

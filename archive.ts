@@ -1,7 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-export type RecordEntry = { id: number; timestamp: number; text: string }
+export type TextEntity = { type: string; text: string; href?: string }
+export type RecordEntry = {
+  id: number; timestamp: number; text: string
+  entities?: TextEntity[]
+  buttons?: { type: string; text: string; data: string }[][]
+}
+export type ExportChannel = { name: string; type: string; id: number }
 export type HistoryPage = { ids: number[]; entries: RecordEntry[] }
 export type Format = "txt" | "json"
 export type Checkpoint = {
@@ -69,27 +75,39 @@ export class Archive {
     return next
   }
 
-  async writeOutput(title: string, format: Format, write: (value: string) => void,
+  async writeOutput(channel: ExportChannel, format: Format, write: (value: string) => void,
                     onProgress: (pages: number, total: number) => void) {
     const state = this.read()
     if (!state.complete) throw new Error("请先完成频道历史读取。")
     const { count, pages } = state
     const json = format === "json"
-    write(json ? `{"channel":${JSON.stringify(title)},"count":${count},"messages":[` :
-      `频道：${title}\n共 ${count} 条文字消息 · 时间为 UTC\n\n`)
+    // Match Telegram Desktop's JSON export structure exactly, so tools
+    // built for Desktop exports (e.g. warehouse filter) can read this file.
+    write(json ? `{"name":${JSON.stringify(channel.name)},"type":${JSON.stringify(channel.type)},"id":${channel.id},"messages":[` :
+      `频道：${channel.name}\n共 ${count} 条文字消息 · 时间为 UTC\n\n`)
     let written = 0
     let previousId = 0
     for (let page = pages; page > 0; page--) {
       const entries: RecordEntry[] = JSON.parse(readFileSync(this.pageFile(page), "utf8"))
       const parts: string[] = []
       if (!Array.isArray(entries)) throw new Error("本地消息分段损坏。")
-      for (const { id, timestamp, text } of entries) {
+      for (const { id, timestamp, text, entities, buttons } of entries) {
         if (!messageId(id) || id <= previousId || !Number.isFinite(timestamp) || typeof text !== "string") {
           throw new Error("本地消息分段损坏或顺序异常。")
         }
         previousId = id
         const date = new Date(timestamp * 1000).toISOString()
-        parts.push(json ? (written ? ",\n" : "\n") + JSON.stringify({ id, date, text }) :
+        const local = new Date(timestamp * 1000)
+        const pad = (n: number) => String(n).padStart(2, "0")
+        const desktopDate = `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}T${pad(local.getHours())}:${pad(local.getMinutes())}:${pad(local.getSeconds())}`
+        const message: Record<string, unknown> = {
+          id, type: "message", date: desktopDate, date_unixtime: String(timestamp),
+          from: channel.name, from_id: `channel${channel.id}`,
+          text: entities?.length ? desktopText(text, entities) : text,
+          text_entities: entities?.length ? entities : [{ type: "plain", text }],
+        }
+        if (buttons?.length) message.inline_bot_buttons = buttons
+        parts.push(json ? (written ? ",\n" : "\n") + JSON.stringify(message) :
           `[${date}] #${id}\n${text}\n\n`)
         written++
       }
@@ -120,4 +138,20 @@ export function sleep(ms: number, signal?: AbortSignal) {
     }, ms)
     signal?.addEventListener("abort", abort, { once: true })
   })
+}
+
+// Desktop represents formatted text as an array mixing plain strings and
+// entity objects; plain-only text stays a string.
+function desktopText(text: string, entities: TextEntity[]): unknown[] {
+  const parts: unknown[] = []
+  let cursor = 0
+  for (const entity of entities) {
+    const start = text.indexOf(entity.text, cursor)
+    if (start < 0) continue
+    if (start > cursor) parts.push(text.slice(cursor, start))
+    parts.push(entity)
+    cursor = start + entity.text.length
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts.length ? parts : [text]
 }

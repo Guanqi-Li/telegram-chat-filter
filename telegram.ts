@@ -1,5 +1,5 @@
 import { Api, FloodWaitError, Logger, LogLevel, StringSession, TelegramClient, bigInt } from "./mtproto"
-import type { HistoryPage } from "./archive"
+import type { HistoryPage, TextEntity } from "./archive"
 
 export type Credentials = { apiId: number; apiHash: string }
 export type SavedLogin = Credentials & { session: string; account: string; label: string }
@@ -319,7 +319,10 @@ export class Telegram {
     for (const message of result.messages) {
       page.ids.push(message.id)
       if (message instanceof Api.Message && message.message) {
-        page.entries.push({ id: message.id, timestamp: message.date, text: message.message })
+        page.entries.push({
+          id: message.id, timestamp: message.date, text: message.message,
+          entities: desktopEntities(message), buttons: desktopButtons(message),
+        })
       }
     }
     return page
@@ -331,4 +334,41 @@ export class Telegram {
   }
 
   async close() { await this.client.destroy() }
+}
+
+const ENTITY_TYPES: [string, string][] = [
+  ["MessageEntityBold", "bold"], ["MessageEntityItalic", "italic"],
+  ["MessageEntityCode", "code"], ["MessageEntityPre", "pre"],
+  ["MessageEntityUnderline", "underline"], ["MessageEntityStrike", "strikethrough"],
+  ["MessageEntitySpoiler", "spoiler"], ["MessageEntityUrl", "link"],
+  ["MessageEntityEmail", "email"], ["MessageEntityPhone", "phone_number"],
+  ["MessageEntityMention", "mention"], ["MessageEntityHashtag", "hashtag"],
+  ["MessageEntityCashtag", "cashtag"], ["MessageEntityBotCommand", "bot_command"],
+  ["MessageEntityBlockquote", "blockquote"],
+]
+
+function desktopEntities(message: Api.Message): TextEntity[] | undefined {
+  if (!message.entities?.length) return undefined
+  const result: TextEntity[] = []
+  for (const entity of message.entities) {
+    const text = message.message.slice(entity.offset, entity.offset + entity.length)
+    if (!text) continue
+    if (entity instanceof Api.MessageEntityTextUrl) {
+      result.push({ type: "text_link", text, href: entity.url })
+      continue
+    }
+    const match = ENTITY_TYPES.find(([name]) => entity.className === name)
+    if (match) result.push({ type: match[1], text })
+  }
+  return result.length ? result : undefined
+}
+
+function desktopButtons(message: Api.Message) {
+  const markup = message.replyMarkup
+  if (!(markup instanceof Api.ReplyInlineMarkup)) return undefined
+  const rows = markup.rows.map(row => row.buttons.flatMap(b =>
+    b instanceof Api.KeyboardInlineButton && b.type instanceof Api.InlineButtonTypeUrl
+      ? [{ type: "url", text: b.text, data: b.type.url }] : []))
+    .filter(row => row.length)
+  return rows.length ? rows : undefined
 }
