@@ -154,7 +154,7 @@ export class Telegram {
   constructor(private readonly api: Credentials, session = "") {
     this.session = new StringSession(session)
     this.client = new PhoneClient(this.session, api.apiId, api.apiHash, {
-      timeout: 10, connectionRetries: 2, reconnectRetries: 2,
+      timeout: 10, connectionRetries: 2, reconnectRetries: 2, autoReconnect: false,
       requestRetries: 2, floodSleepThreshold: 0,
       catchUp: false, baseLogger: new Logger(LogLevel.NONE), deviceModel: "Scripting for iPhone",
       langCode: "zh-hans", systemLangCode: "zh-hans",
@@ -174,6 +174,11 @@ export class Telegram {
           }, 25000)
         }),
       ])
+      // We never need live updates. The library's update loop/manager keeps
+      // processing the account's update stream on the JS thread, which
+      // starved UI repaint on device after login. Stop both immediately.
+      this.client._updateLoop.stop()
+      this.client.updateManager.stop()
       this.ready = true
     } finally {
       if (timer !== undefined) clearTimeout(timer)
