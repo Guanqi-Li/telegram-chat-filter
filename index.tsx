@@ -65,9 +65,7 @@ function ExporterView({ runtime, saved, startupError }: {
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
 
-  const login = loginState.value ?? (() => {
-    try { return loadLogin() } catch { return null }
-  })()
+  const login = loginState.value
   const page = pageState.value
   const operation = operationState.value
   const selected = selectedState.value
@@ -662,7 +660,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.7 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.8 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
