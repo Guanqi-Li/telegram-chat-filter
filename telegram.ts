@@ -353,8 +353,11 @@ function desktopEntities(message: Api.Message): TextEntity[] | undefined {
   for (const entity of message.entities) {
     const text = message.message.slice(entity.offset, entity.offset + entity.length)
     if (!text) continue
-    if (entity instanceof Api.MessageEntityTextUrl) {
-      result.push({ type: "text_link", text, href: entity.url })
+    // className check, not instanceof: bundled Api classes may not share
+    // identity with the instances teleproto constructs at runtime.
+    if (entity.className === "MessageEntityTextUrl") {
+      const url = (entity as { url?: string }).url
+      if (url) result.push({ type: "text_link", text, href: url })
       continue
     }
     const match = ENTITY_TYPES.find(([name]) => entity.className === name)

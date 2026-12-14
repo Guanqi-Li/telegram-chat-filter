@@ -104,7 +104,8 @@ export class Archive {
           id, type: "message", date: desktopDate, date_unixtime: String(timestamp),
           from: channel.name, from_id: `channel${channel.id}`,
           text: entities?.length ? desktopText(text, entities) : text,
-          text_entities: entities?.length ? entities : [{ type: "plain", text }],
+          text_entities: entities?.length ? desktopEntities(text, entities)
+            : [{ type: "plain", text }],
         }
         if (buttons?.length) message.inline_bot_buttons = buttons
         parts.push(json ? (written ? ",\n" : "\n") + JSON.stringify(message) :
@@ -154,4 +155,18 @@ function desktopText(text: string, entities: TextEntity[]): unknown[] {
   }
   if (cursor < text.length) parts.push(text.slice(cursor))
   return parts.length ? parts : [text]
+}
+
+function desktopEntities(text: string, entities: TextEntity[]): TextEntity[] {
+  const result: TextEntity[] = []
+  let cursor = 0
+  for (const entity of entities) {
+    const start = text.indexOf(entity.text, cursor)
+    if (start < 0) continue
+    if (start > cursor) result.push({ type: "plain", text: text.slice(cursor, start) })
+    result.push(entity)
+    cursor = start + entity.text.length
+  }
+  if (cursor < text.length) result.push({ type: "plain", text: text.slice(cursor) })
+  return result.length ? result : [{ type: "plain", text }]
 }

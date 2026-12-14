@@ -167,3 +167,7 @@
 ### 1.5.0
 
 - 导出 JSON 改为与 Telegram Desktop 导出完全一致的结构：头部 `name/type/id`（public/private_channel + 数字频道 id），消息含 `id/type/date/date_unixtime/from/from_id/text/text_entities`，富文本实体（text_link 等）与内联 URL 按钮（inline_bot_buttons）一并导出。仓库筛选等按 Desktop 格式写的工具可直接读取，点行可直达原消息。实体与按钮在重新获取聊天记录后写入；旧断点直接保存也有正确的头部与跳转。
+
+### 1.5.1
+
+- 修复 text_link 超链接可能丢失 href：实体识别改用 className 判断（打包后 instanceof 可能失效）；text_entities 补齐 plain 段，与 Desktop 完全一致。需重新获取聊天记录后保存。
