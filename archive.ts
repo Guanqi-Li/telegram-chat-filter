@@ -18,6 +18,8 @@ const messageId = (value: number) => Number.isSafeInteger(value) && value > 0
 function atomicWrite(path: string, contents: string) {
   const temporary = path + ".pending"
   writeFileSync(temporary, contents, "utf8")
+  // Scripting's rename refuses to overwrite an existing file.
+  rmSync(path, { force: true })
   renameSync(temporary, path)
 }
 

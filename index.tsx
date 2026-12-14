@@ -1,5 +1,5 @@
 import {
-  Button, HStack, Image, Label, List, Navigation, NavigationStack, Picker,
+  Button, HStack, Image, Label, List, Navigation, Menu, NavigationStack,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useObservable, useState,
 } from "scripting"
@@ -61,7 +61,7 @@ function ExporterView({ runtime, saved, startupError }: {
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
   const channels = useObservable<Channel[]>([])
   const statusState = useObservable<string>(
-    saved ? "正在获取频道列表…" : "未登录")
+    saved ? "正在获取频道列表…" : "Telegram 频道导出")
   const [apiId, setApiId] = useState("")
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
@@ -383,7 +383,7 @@ function ExporterView({ runtime, saved, startupError }: {
       updateChannels([])
       selectedState.setValue(null)
       checkpointState.setValue(null)
-      statusState.setValue("未登录")
+      statusState.setValue("Telegram 频道导出")
       pageState.setValue("home")
       show("success", serverConfirmed ? "本机登录会话已清除。" :
         "本机登录会话已清除。Telegram 未确认撤销，请在 Telegram 的「设置 → 设备」中结束此会话。")
@@ -446,7 +446,7 @@ function ExporterView({ runtime, saved, startupError }: {
   </Section>
 
   return <NavigationStack>
-    <List navigationTitle={titles[page]} navigationBarTitleDisplayMode="inline"
+    <List navigationTitle={page === "home" ? statusState.value : titles[page]} navigationBarTitleDisplayMode="inline"
       listStyle="insetGroup"
       scrollDismissesKeyboard="immediately"
       toolbar={{
@@ -463,17 +463,6 @@ function ExporterView({ runtime, saved, startupError }: {
       {banner}
 
       {page === "home" && <>
-        <Section>
-          <HStack spacing={10}>
-            <Image systemName={operation === "channels" ? "arrow.triangle.2.circlepath" :
-              login ? "checkmark.circle.fill" : "person.crop.circle"} />
-            <Text>{statusState.value}</Text>
-            <Spacer />
-            {login && operation !== "channels" &&
-              <Button title="重新获取" action={() => setTimeout(loadChannels, 100)} />}
-          </HStack>
-        </Section>
-
         <Section header={<Text>账号</Text>}>
           <HStack spacing={12}>
             <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
@@ -492,18 +481,23 @@ function ExporterView({ runtime, saved, startupError }: {
 
         <Section header={<Text>频道</Text>}>
           {channels.value.length ?
-            <Picker title="选择频道" pickerStyle="menu"
-              value={selected?.id ?? ""}
-              onChanged={(id: string) => {
-                const channel = channels.value.find(item => item.id === id)
-                if (channel) select(channel)
-              }}>
+            <Menu label={
+              <HStack spacing={8}>
+                <Text>{selected ? selected.name : "请选择频道"}</Text>
+                <Spacer />
+                <Image systemName="chevron.up.chevron.down" />
+              </HStack>}>
               {channels.value.map(channel =>
-                <Text key={channel.id} tag={channel.id}>{channel.name}</Text>)}
-            </Picker> :
+                <Button key={channel.id} title={channel.name}
+                  systemImage={channel.id === selected?.id ? "checkmark" : undefined}
+                  action={() => select(channel)} />)}
+            </Menu> :
             <Text foregroundStyle="secondaryLabel">
               {login ? "频道列表加载完成后在这里选择" : "登录后自动获取频道列表"}
             </Text>}
+          {login && operation !== "channels" &&
+            <Button title="重新获取频道列表" systemImage="arrow.clockwise"
+              action={() => setTimeout(loadChannels, 100)} />}
         </Section>
 
         <Section header={<Text>导出</Text>}>
@@ -635,7 +629,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.0 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.1 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
@@ -663,6 +657,7 @@ async function main() {
     catch (error) { startupError = explain(error, "无法读取本机登录会话。") }
     await Navigation.present({
       element: <ExporterView runtime={runtime} saved={initial} startupError={startupError} />,
+      modalPresentationStyle: "fullScreen",
     })
   } catch {
     await Dialog.alert({
