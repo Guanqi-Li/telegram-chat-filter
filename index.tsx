@@ -3,7 +3,8 @@ import {
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useEffect, useObservable, useState,
 } from "scripting"
-import { rmSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { Archive } from "./archive"
 import type { Checkpoint } from "./archive"
 import { PAGE_ROOT, readHistory, rememberWait, saveJsonToDocuments, waitRemaining } from "./exporter"
@@ -56,6 +57,10 @@ function ExporterView({ runtime, saved, startupError }: {
   const selectedState = useObservable<Channel | null>(null)
   const checkpointState = useObservable<Checkpoint | null>(null)
   const pressedState = useObservable<string | null>(null)
+  const avatarState = useObservable<string | null>(() => {
+    const path = join(PAGE_ROOT(), "avatar.jpg")
+    return existsSync(path) ? path : null
+  })
   const toastPresented = useObservable<boolean>(!!startupError)
   const toastMessage = useObservable<string>(startupError ?? "")
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
@@ -291,6 +296,16 @@ function ExporterView({ runtime, saved, startupError }: {
           selectedState.setValue(updated ?? null)
           if (!updated) checkpointState.setValue(null)
         }
+        try {
+          const photo = await client.avatar()
+          if (photo) {
+            mkdirSync(PAGE_ROOT(), { recursive: true })
+            const path = join(PAGE_ROOT(), "avatar.jpg")
+            writeFileSync(path, photo)
+            avatarState.setValue(null)
+            avatarState.setValue(path)
+          }
+        } catch { /* avatar is optional */ }
         await closeClient(runtime)
         if (controller.signal.aborted) {
           statusState.setValue(`已取消获取，已找到 ${latest.length} 个频道`)
@@ -498,8 +513,11 @@ function ExporterView({ runtime, saved, startupError }: {
       {page === "home" && <>
         <Section>
           <HStack spacing={14}>
-            <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
-              font="largeTitle" foregroundStyle="systemBlue" />
+            {login && avatarState.value ?
+              <Image filePath={avatarState.value} resizable scaleToFill
+                frame={{ width: 52, height: 52 }} cornerRadius={26} /> :
+              <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
+                font="largeTitle" foregroundStyle="systemBlue" />}
             <VStack alignment="leading" spacing={3}>
               <Text font="title3">{login ? login.label : "未登录"}</Text>
               <Text font="caption" foregroundStyle="secondaryLabel">
@@ -673,7 +691,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.4.1 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.4.2 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>

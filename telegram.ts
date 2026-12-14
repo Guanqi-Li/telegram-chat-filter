@@ -302,6 +302,12 @@ export class Telegram {
     onBatch([...found.values()])
   }
 
+  async avatar(): Promise<Buffer | null> {
+    await this.connect()
+    const data = await this.client.downloadProfilePhoto("me")
+    return Buffer.isBuffer(data) && data.length ? data : null
+  }
+
   async history(channel: Channel, cursor: number, signal: AbortSignal): Promise<HistoryPage> {
     await this.connect()
     const result = await this.client.invoke(new Api.messages.GetHistory({
