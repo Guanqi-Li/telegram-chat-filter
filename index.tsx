@@ -515,7 +515,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <HStack spacing={14}>
             {login && avatarState.value ?
               <Image filePath={avatarState.value} resizable scaleToFill
-                frame={{ width: 52, height: 52 }} cornerRadius={26} /> :
+                frame={{ width: 40, height: 40 }} clipShape="circle" /> :
               <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
                 font="largeTitle" foregroundStyle="systemBlue" />}
             <VStack alignment="leading" spacing={3}>
@@ -691,7 +691,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.4.2 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.4.3 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
