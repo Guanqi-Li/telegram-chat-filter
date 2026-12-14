@@ -1,5 +1,5 @@
 import {
-  Button, HStack, Image, Label, List, Navigation, Menu, NavigationStack,
+  Button, HStack, Image, Label, List, Navigation, Menu, NavigationStack, Rectangle,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useEffect, useObservable, useState,
 } from "scripting"
@@ -94,9 +94,10 @@ function ExporterView({ runtime, saved, startupError }: {
     }
   }
   function pressStyle(id: string) {
+    // Whole-row grey highlight, like the native iOS list selection flash.
     return pressed === id
-      ? { opacity: 0.45, background: "systemBlue" }
-      : { opacity: 1 }
+      ? { listRowBackground: <Rectangle fill="#d1d1d6" /> }
+      : {}
   }
 
   function setStatus(text: string, revert = false) {
@@ -671,7 +672,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.5 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.6 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
