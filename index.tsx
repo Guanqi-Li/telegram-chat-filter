@@ -55,6 +55,7 @@ function ExporterView({ runtime, saved, startupError }: {
   const operationState = useObservable<Operation | undefined>(undefined)
   const selectedState = useObservable<Channel | null>(null)
   const checkpointState = useObservable<Checkpoint | null>(null)
+  const pressedState = useObservable<string | null>(null)
   const toastPresented = useObservable<boolean>(!!startupError)
   const toastMessage = useObservable<string>(startupError ?? "")
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
@@ -81,6 +82,22 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function toast(text: string) { show("success", text) }
+
+  const pressed = pressedState.value
+  function press(id: string, action: () => void) {
+    return () => {
+      pressedState.setValue(id)
+      setTimeout(() => {
+        if (pressedState.value === id) pressedState.setValue(null)
+      }, 300)
+      action()
+    }
+  }
+  function pressStyle(id: string) {
+    return pressed === id
+      ? { opacity: 0.45, background: "systemBlue" }
+      : { opacity: 1 }
+  }
 
   function setStatus(text: string, revert = false) {
     statusState.setValue(text)
@@ -491,7 +508,8 @@ function ExporterView({ runtime, saved, startupError }: {
             <Spacer />
           </HStack>
           {!login && <Button title="登录 Telegram" systemImage="person.badge.key"
-            action={() => openCredentials("login")} />}
+            {...pressStyle("login")}
+            action={press("login", () => openCredentials("login"))} />}
         </Section>
 
         <Section header={<Text>频道</Text>}>
@@ -512,7 +530,8 @@ function ExporterView({ runtime, saved, startupError }: {
             </Text>}
           {login && operation !== "channels" &&
             <Button title="重新获取频道列表" systemImage="arrow.clockwise"
-              action={() => setTimeout(loadChannels, 100)} />}
+              {...pressStyle("channels")}
+              action={press("channels", () => setTimeout(loadChannels, 100))} />}
         </Section>
 
         <Section header={<Text>导出</Text>}>
@@ -534,15 +553,19 @@ function ExporterView({ runtime, saved, startupError }: {
             title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
             systemImage="arrow.down.circle.fill"
            
-            disabled={!selected || busy} action={start} />}
+            {...pressStyle("fetch")}
+            disabled={!selected || busy} action={press("fetch", start)} />}
           {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
            
-            action={() => runtime.work?.abort()} />}
+            {...pressStyle("pause")}
+            action={press("pause", () => runtime.work?.abort())} />}
           {(hasProgress || complete) && <Button
             title="清除本频道进度…" systemImage="trash" role="destructive"
-            disabled={busy && !exporting} action={erase} />}
+            {...pressStyle("erase")}
+            disabled={busy && !exporting} action={press("erase", erase)} />}
           <Button title="保存" systemImage="square.and.arrow.down"
-            disabled={busy || !complete} action={save} />
+            {...pressStyle("save")}
+            disabled={busy || !complete} action={press("save", save)} />
           {!complete && selected &&
             <Text font="caption" foregroundStyle="secondaryLabel">
               获取完成后可保存为 JSON 到 Scripting 文档目录，文件名为频道名。
@@ -550,10 +573,11 @@ function ExporterView({ runtime, saved, startupError }: {
         </Section>
 
         <Section>
-          <Button title="设置" systemImage="gearshape" action={() => {
-            toastPresented.setValue(false)
-            pageState.setValue("settings")
-          }} />
+          <Button title="设置" systemImage="gearshape" {...pressStyle("settings")}
+            action={press("settings", () => {
+              toastPresented.setValue(false)
+              pageState.setValue("settings")
+            })} />
         </Section>
       </>}
 
@@ -647,7 +671,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.4 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.5 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
