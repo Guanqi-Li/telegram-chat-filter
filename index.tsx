@@ -31,7 +31,6 @@ function hideKeyboard() {
 }
 
 type Runtime = {
-  lastAsyncNav?: { from: Page; at: number }
   client?: Telegram
   work?: AbortController
   channelsWork?: AbortController
@@ -180,12 +179,9 @@ function ExporterView({ runtime, saved, startupError }: {
         loginState.setValue(existing)
         await Dialog.alert({
           title: "已登录",
-          message: `已恢复本机保存的登录会话：${existing.label}`,
+          message: `已恢复本机保存的登录会话：${existing.label}。请点左上角「返回」回到主页。`,
           buttonLabel: "好",
         })
-        runtime.lastAsyncNav = { from: "login", at: Date.now() }
-        pageState.setValue("home")
-        show("success", "已恢复本机保存的登录会话。")
         return
       }
       const number = phone.replace(/[\s()-]/g, "")
@@ -220,12 +216,9 @@ function ExporterView({ runtime, saved, startupError }: {
           setPhone("")
           await Dialog.alert({
             title: "登录成功",
-            message: `已登录：${account.label}。点「好」回到主页，再点「选择频道」。`,
+            message: `已登录：${account.label}。请点左上角「返回」回到主页，再点「选择频道」。`,
             buttonLabel: "好",
           })
-          runtime.lastAsyncNav = { from: "login", at: Date.now() }
-          pageState.setValue("home")
-          show("success", "登录成功。")
         }
       } catch (error) {
         await closeClient(runtime)
@@ -272,6 +265,11 @@ function ExporterView({ runtime, saved, startupError }: {
           show("info", "当前账号没有已加入的频道。")
         } else {
           noticeState.setValue(null)
+          await Dialog.alert({
+            title: "频道加载完成",
+            message: `已找到 ${latest.length} 个频道。如果列表没有显示，点「刷新界面」。`,
+            buttonLabel: "好",
+          })
         }
       } finally {
         delete runtime.channelsWork
@@ -405,15 +403,6 @@ function ExporterView({ runtime, saved, startupError }: {
 
   async function goBack() {
     hideKeyboard()
-    if (page === "home" && runtime.lastAsyncNav &&
-        Date.now() - runtime.lastAsyncNav.at < 8000) {
-      // The native view may still show the previous page; this tap meant
-      // 返回, not 关闭. Re-assert home instead of dismissing the script.
-      delete runtime.lastAsyncNav
-      pageState.setValue("home")
-      show("info", "已回到主页。")
-      return
-    }
     if (page === "home") {
       if (exporting && !await Dialog.confirm({
         title: "导出还在进行",
@@ -558,6 +547,13 @@ function ExporterView({ runtime, saved, startupError }: {
               action={() => runtime.channelsWork?.abort()} /> :
             <Button title="刷新频道列表" systemImage="arrow.clockwise"
               disabled={busy} action={loadChannels} />}
+          <Button title="刷新界面" systemImage="arrow.triangle.2.circlepath"
+            action={() => {
+              applyFilter(channels.value, query)
+              show("info", operation === "channels"
+                ? `正在读取…已找到 ${channels.value.length} 个频道`
+                : `共 ${channels.value.length} 个频道`)
+            }} />
         </Section>
         <Section header={<Text>{`已加入的频道（${channels.value.length}）`}</Text>}
           footer={channels.value.length > 100 && !query ?
@@ -672,7 +668,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.9 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.2.0 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
