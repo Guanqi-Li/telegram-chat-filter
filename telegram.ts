@@ -227,26 +227,73 @@ export class Telegram {
     }
   }
 
+  // Fetch dialogs page by page with raw GetDialogs requests. The library's
+  // iterDialogs iterator froze the whole UI on device, so avoid it entirely:
+  // each request is bounded, and we yield between pages.
   async channels(onBatch: (channels: Channel[]) => void, signal?: AbortSignal) {
     await this.connect()
     const found = new Map<string, Channel>()
-    for (const archived of [false, true]) {
-      let sinceUpdate = 0
-      for await (const { entity, inputEntity } of this.client.iterDialogs({ archived })) {
+    for (const folderId of [0, 1]) {
+      let offsetId = 0
+      let offsetDate = 0
+      let offsetPeer: Api.TypeInputPeer = new Api.InputPeerEmpty()
+      for (let page = 0; page < 30; page++) {
         if (signal?.aborted) return
-        if (entity instanceof Api.Channel && entity.broadcast && !entity.left &&
-            inputEntity instanceof Api.InputPeerChannel) {
-          const id = entity.id.toString()
-          found.set(id, {
-            id, name: entity.title,
-            username: entity.username || entity.usernames?.find(alias => alias.active)?.username,
-            peer: inputEntity,
-          })
-          if (++sinceUpdate % 20 === 0) onBatch([...found.values()])
+        const result: Api.messages.TypeDialogs = await this.client.invoke(new Api.messages.GetDialogs({
+          excludePinned: false, folderId, offsetDate, offsetId, offsetPeer,
+          limit: 100, hash: bigInt.zero,
+        }), undefined, { abortSignal: signal })
+        if (!("dialogs" in result) || !result.dialogs.length) break
+
+        const chatsById = new Map<string, Api.TypeChat>()
+        for (const chat of result.chats) chatsById.set(chat.id.toString(), chat)
+        const usersById = new Map<string, Api.TypeUser>()
+        for (const user of result.users) usersById.set(user.id.toString(), user)
+
+        for (const chat of result.chats) {
+          if (chat instanceof Api.Channel && chat.broadcast && !chat.left &&
+              chat.accessHash !== undefined) {
+            const id = chat.id.toString()
+            found.set(id, {
+              id, name: chat.title,
+              username: chat.username ||
+                chat.usernames?.find(alias => alias.active)?.username,
+              peer: new Api.InputPeerChannel({
+                channelId: chat.id, accessHash: chat.accessHash,
+              }),
+            })
+          }
         }
+        onBatch([...found.values()])
+
+        if (result.dialogs.length < 100) break
+        const last: Api.TypeDialog = result.dialogs[result.dialogs.length - 1]
+        if (!(last instanceof Api.Dialog)) break
+        const top = result.messages.find((message: Api.TypeMessage) => message.id === last.topMessage)
+        offsetId = last.topMessage
+        offsetDate = top && "date" in top ? top.date : 0
+        const peer: Api.TypePeer = last.peer
+        if (peer instanceof Api.PeerChannel) {
+          const chat = chatsById.get(peer.channelId.toString())
+          offsetPeer = new Api.InputPeerChannel({
+            channelId: peer.channelId,
+            accessHash: chat instanceof Api.Channel && chat.accessHash !== undefined
+              ? chat.accessHash : bigInt.zero,
+          })
+        } else if (peer instanceof Api.PeerUser) {
+          const user = usersById.get(peer.userId.toString())
+          offsetPeer = new Api.InputPeerUser({
+            userId: peer.userId,
+            accessHash: user instanceof Api.User && user.accessHash !== undefined
+              ? user.accessHash : bigInt.zero,
+          })
+        } else if (peer instanceof Api.PeerChat) {
+          offsetPeer = new Api.InputPeerChat({ chatId: peer.chatId })
+        } else break
+        await new Promise(resolve => setTimeout(resolve, 30))
       }
-      onBatch([...found.values()])
     }
+    onBatch([...found.values()])
   }
 
   async history(channel: Channel, cursor: number, signal: AbortSignal): Promise<HistoryPage> {
