@@ -1,5 +1,5 @@
 import {
-  Button, ForEach, HStack, Image, Keyboard, Label, List, Navigation, NavigationStack,
+  Button, ForEach, HStack, Image, Label, List, Navigation, NavigationStack,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useObservable, useState,
 } from "scripting"
@@ -22,6 +22,13 @@ const OPERATION_LABEL: Record<Operation, string> = {
   settings: "处理设置", signout: "退出登录", erase: "清除进度",
 }
 const CANCELLED = "AUTH_USER_CANCEL"
+
+function hideKeyboard() {
+  try {
+    const keyboard = (globalThis as { Keyboard?: { hide(): void } }).Keyboard
+    keyboard?.hide()
+  } catch { /* never let keyboard handling break an action */ }
+}
 
 type Runtime = {
   client?: Telegram
@@ -92,7 +99,7 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function openCredentials(destination: "api" | "login") {
-    Keyboard.hide()
+    hideKeyboard()
     const saved = loadAPI()
     savedApiState.setValue(saved)
     setApiId(destination === "login" && saved ? String(saved.apiId) : "")
@@ -172,7 +179,7 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function signIn() {
-    Keyboard.hide()
+    hideKeyboard()
     perform("login", "登录失败。请检查网络与 API 配置后重试。", async () => {
       // A saved session may exist even when the UI state has none (for example
       // after a startup keychain error). Restore it instead of dead-ending.
@@ -270,7 +277,7 @@ function ExporterView({ runtime, saved, startupError }: {
       show("info", `正在${OPERATION_LABEL[runtime.operation]}，请先完成或取消。`)
       return
     }
-    Keyboard.hide()
+    hideKeyboard()
     runtime.channelsWork?.abort()
     selectedState.setValue(channel)
     setQuery("")
@@ -389,7 +396,7 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   async function goBack() {
-    Keyboard.hide()
+    hideKeyboard()
     if (page === "home") {
       if (exporting && !await Dialog.confirm({
         title: "导出还在进行",
@@ -433,7 +440,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
         keyboard: <HStack padding>
           <Spacer />
-          <Button title="完成" action={() => Keyboard.hide()} />
+          <Button title="完成" action={() => hideKeyboard()} />
         </HStack>,
       }}>
       {banner}
@@ -514,7 +521,6 @@ function ExporterView({ runtime, saved, startupError }: {
             noticeState.setValue(null)
             pageState.setValue("settings")
           }} />
-          <Button title="关闭脚本" systemImage="xmark.circle" action={() => { void goBack() }} />
         </Section>
       </>}
 
@@ -605,7 +611,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Section>
             <Button title="保存 API 配置" disabled={busy}
               action={() => {
-                Keyboard.hide()
+                hideKeyboard()
                 perform("settings", "无法保存 API 配置。", async () => {
                   saveSecret(API_KEY, credentials(false))
                   savedApiState.setValue(loadAPI())
@@ -643,7 +649,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.3 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.4 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
