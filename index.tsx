@@ -214,6 +214,7 @@ function ExporterView({ runtime, saved, startupError }: {
           loginState.setValue(account)
           setApiHash("")
           setPhone("")
+          await closeClient(runtime)
           await Dialog.alert({
             title: "登录成功",
             message: `已登录：${account.label}。请点左上角「返回」回到主页，再点「选择频道」。`,
@@ -259,6 +260,7 @@ function ExporterView({ runtime, saved, startupError }: {
           selectedState.setValue(updated ?? null)
           if (!updated) checkpointState.setValue(null)
         }
+        await closeClient(runtime)
         if (controller.signal.aborted) {
           show("info", "已取消刷新，列表为已读到的部分。")
         } else if (!latest.length) {
@@ -540,7 +542,11 @@ function ExporterView({ runtime, saved, startupError }: {
       {page === "channels" && <>
         <Section>
           <TextField title="搜索" prompt="频道名称或 @用户名" value={query}
-            onChanged={(text: string) => { setQuery(text); applyFilter(channels.value, text) }}
+            onChanged={(text: string) => {
+              if (text === query) return
+              setQuery(text)
+              applyFilter(channels.value, text)
+            }}
             autocorrectionDisabled />
           {operation === "channels" ?
             <Button title="取消刷新" systemImage="xmark.circle"
@@ -668,7 +674,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.2.2 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.2.3 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
