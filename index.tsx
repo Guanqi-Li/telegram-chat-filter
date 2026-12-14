@@ -1,7 +1,7 @@
 import {
-  Button, ForEach, HStack, Image, Label, List, Navigation, NavigationStack,
-  ProgressView, Script, Section, SecureField, Spacer, Text, TextField, VStack,
-  useObservable, useRef, useState,
+  Button, ForEach, HStack, Image, Keyboard, Label, List, Navigation, NavigationStack,
+  ProgressView, Script, Section, Spacer, Text, TextField, VStack,
+  useObservable, useState,
 } from "scripting"
 import { rmSync } from "node:fs"
 import { Archive } from "./archive"
@@ -23,9 +23,6 @@ const OPERATION_LABEL: Record<Operation, string> = {
 }
 const CANCELLED = "AUTH_USER_CANCEL"
 
-type Challenge = { kind: "code" | "password" | "email"; title: string; detail?: string }
-type PendingChallenge = { resolve: (value: string) => void; reject: (error: Error) => void }
-
 type Runtime = {
   client?: Telegram
   work?: AbortController
@@ -44,29 +41,40 @@ function ExporterView({ runtime, saved, startupError }: {
   runtime: Runtime; saved: SavedLogin | null; startupError?: string
 }) {
   const dismiss = Navigation.useDismiss()
-  const [login, setLogin] = useState(saved)
-  const [page, setPage] = useState<Page>("home")
-  const [operation, setOperation] = useState<Operation | undefined>(undefined)
+  // State that changes from async callbacks (login prompts, export progress,
+  // notices) lives in Observables so updates reliably reach the native UI.
+  const loginState = useObservable<SavedLogin | null>(saved)
+  const pageState = useObservable<Page>("home")
+  const operationState = useObservable<Operation | undefined>(undefined)
+  const selectedState = useObservable<Channel | null>(null)
+  const checkpointState = useObservable<Checkpoint | null>(null)
+  const noticeState = useObservable<Notice | null>(
+    startupError ? { kind: "error", text: startupError } : null)
+  const savedApiState = useObservable<Credentials | null>(loadAPI())
   const channels = useObservable<Channel[]>([])
   const visibleChannels = useObservable<Channel[]>([])
-  const [selected, setSelected] = useState<Channel | null>(null)
   const [query, setQuery] = useState("")
-  const [checkpoint, setCheckpoint] = useState<Checkpoint | null>(null)
-  const [notice, setNotice] = useState<Notice | null>(
-    startupError ? { kind: "error", text: startupError } : null)
-
   const [apiId, setApiId] = useState("")
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
-  const [challenge, setChallenge] = useState<Challenge | null>(null)
-  const [reply, setReply] = useState("")
-  const pending = useRef<PendingChallenge | null>(null)
 
+  const login = loginState.value
+  const page = pageState.value
+  const operation = operationState.value
+  const selected = selectedState.value
+  const checkpoint = checkpointState.value
+  const notice = noticeState.value
+  const savedApi = savedApiState.value
   const busy = !!operation
   const exporting = operation === "export"
 
   function show(kind: Notice["kind"], text: string) {
-    if (!runtime.closing) setNotice({ kind, text })
+    if (!runtime.closing) noticeState.setValue({ kind, text })
+  }
+
+  function maskApiId(id: number) {
+    const text = String(id)
+    return text.length > 4 ? `${text.slice(0, 2)}•••${text.slice(-2)}` : text
   }
 
   function applyFilter(list: Channel[], text: string) {
@@ -84,19 +92,23 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function openCredentials(destination: "api" | "login") {
-    setApiId("")
+    Keyboard.hide()
+    const saved = loadAPI()
+    savedApiState.setValue(saved)
+    setApiId(destination === "login" && saved ? String(saved.apiId) : "")
     setApiHash("")
     setPhone("")
-    setNotice(null)
-    setPage(destination)
+    noticeState.setValue(null)
+    pageState.setValue(destination)
   }
 
   function credentials(reuseSaved: boolean): Credentials {
     const id = apiId.trim()
     const hash = apiHash.trim()
-    if (reuseSaved && !id && !hash) {
+    if (reuseSaved && !hash) {
       const api = loadAPI()
-      if (api) return api
+      if (api && (!id || Number(id) === api.apiId)) return api
+      if (api && id) throw new Error("API ID 已更改，请同时填写新的 API Hash。")
     }
     if (!/^\d+$/.test(id) || !validAPI(Number(id), hash)) {
       throw new Error("请填写数字 API ID 和 32 位十六进制 API Hash。")
@@ -104,25 +116,20 @@ function ExporterView({ runtime, saved, startupError }: {
     return { apiId: Number(id), apiHash: hash }
   }
 
-  function requestInput(input: Challenge) {
-    if (runtime.closing) return Promise.reject(new Error(CANCELLED))
-    return new Promise<string>((resolve, reject) => {
-      pending.current = { resolve, reject }
-      setReply("")
-      setChallenge(input)
-    })
-  }
-
-  function submitInput(cancel: boolean) {
-    const waiting = pending.current
-    if (!waiting) return
-    const value = challenge?.kind === "password" ? reply : reply.trim()
-    if (!cancel && !value) return
-    pending.current = null
-    setReply("")
-    setChallenge(null)
-    if (cancel) waiting.reject(new Error(CANCELLED))
-    else waiting.resolve(value)
+  // Login challenges use a native prompt dialog. Rendering an inline form
+  // from an async callback proved unreliable (the code field never appeared),
+  // and the dialog also handles its own keyboard.
+  async function promptInput(title: string, message?: string, placeholder?: string) {
+    for (;;) {
+      if (runtime.closing) throw new Error(CANCELLED)
+      const value = await Dialog.prompt({
+        title, message, placeholder,
+        confirmLabel: "提交", cancelLabel: "取消登录",
+      })
+      if (value === null) throw new Error(CANCELLED)
+      if (value.trim()) return value.trim()
+      await Dialog.alert({ title, message: "输入不能为空，请重新输入。", buttonLabel: "好" })
+    }
   }
 
   // Every long action goes through here. If something is already running the
@@ -135,7 +142,7 @@ function ExporterView({ runtime, saved, startupError }: {
       return
     }
     runtime.operation = kind
-    setOperation(kind)
+    operationState.setValue(kind)
     void action().catch(async error => {
       if (runtime.closing || (error instanceof Error && error.message === CANCELLED)) return
       if (login && waitSeconds(error)) rememberWait(login.account, waitSeconds(error))
@@ -143,7 +150,7 @@ function ExporterView({ runtime, saved, startupError }: {
       show("error", explain(error, fallback))
     }).finally(() => {
       runtime.operation = undefined
-      if (!runtime.closing) setOperation(undefined)
+      if (!runtime.closing) operationState.setValue(undefined)
     })
   }
 
@@ -165,14 +172,15 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function signIn() {
+    Keyboard.hide()
     perform("login", "登录失败。请检查网络与 API 配置后重试。", async () => {
       // A saved session may exist even when the UI state has none (for example
       // after a startup keychain error). Restore it instead of dead-ending.
       let existing: SavedLogin | null = null
       try { existing = loadLogin() } catch { existing = null }
       if (existing) {
-        setLogin(existing)
-        setPage("home")
+        loginState.setValue(existing)
+        pageState.setValue("home")
         show("success", "已恢复本机保存的登录会话。")
         return
       }
@@ -185,26 +193,28 @@ function ExporterView({ runtime, saved, startupError }: {
       const client = new Telegram(api)
       runtime.client = client
       try {
-        show("info", "正在连接 Telegram…")
+        show("info", "正在连接 Telegram，验证码会以弹窗形式让你填写…")
         const account = await client.signIn(number, {
-          code: viaApp => requestInput({
-            kind: "code", title: "Telegram 登录验证码",
-            detail: viaApp ? "请打开已登录的 Telegram，查看官方发来的验证码。" : "请输入 Telegram 发给你的验证码。",
-          }),
-          password: hint => requestInput({
-            kind: "password", title: "两步验证密码",
-            detail: hint ? `密码提示：${hint}` : undefined,
-          }),
-          email: () => requestInput({ kind: "email", title: "Telegram 登录邮箱" }),
-          emailCode: () => requestInput({ kind: "code", title: "邮箱验证码" }),
-          invalid: async message => show("error", message),
+          code: viaApp => promptInput(
+            "Telegram 登录验证码",
+            viaApp ? "请打开已登录的 Telegram，查看官方发来的验证码。" : "请输入 Telegram 发给你的验证码。",
+            "验证码"),
+          password: hint => promptInput(
+            "两步验证密码",
+            hint ? `密码提示：${hint}` : "请输入你的两步验证密码。",
+            "密码"),
+          email: () => promptInput("Telegram 登录邮箱", "请输入邮箱地址。", "邮箱"),
+          emailCode: () => promptInput("邮箱验证码", "请输入发送到邮箱的验证码。", "验证码"),
+          invalid: async message => {
+            await Dialog.alert({ title: "请重试", message, buttonLabel: "好" })
+          },
         })
         if (!runtime.closing) {
           saveSecret(LOGIN_KEY, account)
-          setLogin(account)
+          loginState.setValue(account)
           setApiHash("")
           setPhone("")
-          setPage("home")
+          pageState.setValue("home")
           show("success", "登录成功。")
         }
       } catch (error) {
@@ -238,15 +248,15 @@ function ExporterView({ runtime, saved, startupError }: {
         updateChannels(latest)
         if (selected) {
           const updated = latest.find(channel => channel.id === selected.id)
-          setSelected(updated ?? null)
-          if (!updated) setCheckpoint(null)
+          selectedState.setValue(updated ?? null)
+          if (!updated) checkpointState.setValue(null)
         }
         if (controller.signal.aborted) {
           show("info", "已取消刷新，列表为已读到的部分。")
         } else if (!latest.length) {
           show("info", "当前账号没有已加入的频道。")
         } else {
-          setNotice(null)
+          noticeState.setValue(null)
         }
       } finally {
         delete runtime.channelsWork
@@ -260,16 +270,17 @@ function ExporterView({ runtime, saved, startupError }: {
       show("info", `正在${OPERATION_LABEL[runtime.operation]}，请先完成或取消。`)
       return
     }
+    Keyboard.hide()
     runtime.channelsWork?.abort()
-    setSelected(channel)
+    selectedState.setValue(channel)
     setQuery("")
     applyFilter(channels.value, "")
-    setPage("home")
-    setNotice(null)
+    pageState.setValue("home")
+    noticeState.setValue(null)
     try {
-      setCheckpoint(new Archive(PAGE_ROOT(), login.account, channel.id).read())
+      checkpointState.setValue(new Archive(PAGE_ROOT(), login.account, channel.id).read())
     } catch (error) {
-      setCheckpoint(null)
+      checkpointState.setValue(null)
       show("error", explain(error, "无法读取此频道的本地断点。"))
     }
   }
@@ -286,10 +297,10 @@ function ExporterView({ runtime, saved, startupError }: {
         const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
         await readHistory(client, selected, login.account, archive, controller.signal, (state, wait) => {
           if (runtime.closing) return
-          setCheckpoint(state)
+          checkpointState.setValue(state)
           if (wait) show("info", `Telegram 限速，${wait} 秒后自动继续。`)
           else if (state.complete) show("success", "历史读取完成，可以保存文件了。")
-          else setNotice(null)
+          else noticeState.setValue(null)
         })
       } catch (error) {
         if (!controller.signal.aborted) throw error
@@ -322,7 +333,7 @@ function ExporterView({ runtime, saved, startupError }: {
       }
       const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
       archive.remove()
-      setCheckpoint(archive.read())
+      checkpointState.setValue(archive.read())
       show("success", "已清除此频道的本地进度。")
     })
   }
@@ -352,13 +363,13 @@ function ExporterView({ runtime, saved, startupError }: {
       }
       await closeClient(runtime)
       clearSecret(LOGIN_KEY)
-      if (!remote) clearSecret(API_KEY)
-      setLogin(null)
+      if (!remote) { clearSecret(API_KEY); savedApiState.setValue(null) }
+      loginState.setValue(null)
       updateChannels([])
-      setSelected(null)
-      setCheckpoint(null)
+      selectedState.setValue(null)
+      checkpointState.setValue(null)
       setQuery("")
-      setPage("home")
+      pageState.setValue("home")
       show("success", serverConfirmed ? "本机登录会话已清除。" :
         "本机登录会话已清除。Telegram 未确认撤销，请在 Telegram 的「设置 → 设备」中结束此会话。")
     })
@@ -372,16 +383,13 @@ function ExporterView({ runtime, saved, startupError }: {
         cancelLabel: "返回", confirmLabel: "删除",
       })) return
       rmSync(PAGE_ROOT(), { force: true, recursive: true })
-      setCheckpoint(null)
+      checkpointState.setValue(null)
       show("success", "已删除本机导出缓存。")
     })
   }
 
   async function goBack() {
-    if (challenge) {
-      submitInput(true)
-      return
-    }
+    Keyboard.hide()
     if (page === "home") {
       if (exporting && !await Dialog.confirm({
         title: "导出还在进行",
@@ -393,8 +401,8 @@ function ExporterView({ runtime, saved, startupError }: {
     }
     setApiHash("")
     setPhone("")
-    setNotice(null)
-    setPage(page === "api" ? "settings" : "home")
+    noticeState.setValue(null)
+    pageState.setValue(page === "api" ? "settings" : "home")
   }
 
   const titles: Record<Page, string> = {
@@ -416,12 +424,18 @@ function ExporterView({ runtime, saved, startupError }: {
   return <NavigationStack>
     <List navigationTitle={titles[page]} navigationBarTitleDisplayMode="inline"
       listStyle="insetGroup"
+      scrollDismissesKeyboard="immediately"
+      onTapGesture={() => Keyboard.hide()}
       toolbar={{
         cancellationAction: <Button
-          title={challenge ? "取消登录" : page === "home" ? "关闭" : "返回"}
+          title={page === "home" ? "关闭" : "返回"}
           action={() => { void goBack() }} />,
         primaryAction: page === "home" && Script.supportsMinimization() ?
           <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
+        keyboard: <HStack padding>
+          <Spacer />
+          <Button title="完成" action={() => Keyboard.hide()} />
+        </HStack>,
       }}>
       {banner}
 
@@ -458,8 +472,8 @@ function ExporterView({ runtime, saved, startupError }: {
             <Text foregroundStyle="secondaryLabel">还没有选择频道</Text>}
           <Button title={selected ? "更换频道" : "选择频道"} systemImage="list.bullet"
             disabled={!login || busy} action={() => {
-              setNotice(null)
-              setPage("channels")
+              noticeState.setValue(null)
+              pageState.setValue("channels")
               if (!channels.value.length) loadChannels()
             }} />
         </Section>
@@ -499,8 +513,8 @@ function ExporterView({ runtime, saved, startupError }: {
 
         <Section>
           <Button title="设置" systemImage="gearshape" disabled={busy} action={() => {
-            setNotice(null)
-            setPage("settings")
+            noticeState.setValue(null)
+            pageState.setValue("settings")
           }} />
         </Section>
       </>}
@@ -539,22 +553,52 @@ function ExporterView({ runtime, saved, startupError }: {
         </Section>
       </>}
 
-      {(page === "api" || page === "login") && !challenge && <>
-        <Section header={<Text>第一步 · Telegram API</Text>}
+      {(page === "api" || page === "login") && <>
+        {savedApi && <Section>
+          <HStack spacing={10}>
+            <Image systemName="checkmark.seal.fill" />
+            <VStack alignment="leading" spacing={2}>
+              <Text>已保存 API 配置</Text>
+              <Text font="caption" foregroundStyle="secondaryLabel">
+                {`API ID ${maskApiId(savedApi.apiId)} · ${page === "login" ? "Hash 留空将自动使用已保存的" : "在下方填写可更换"}`}
+              </Text>
+            </VStack>
+            <Spacer />
+          </HStack>
+          {page === "api" && <Button title="清除已保存的 API 配置" role="destructive"
+            disabled={busy} action={() => {
+              perform("settings", "无法清除 API 配置。", async () => {
+                if (!await Dialog.confirm({
+                  title: "清除已保存的 API 配置？",
+                  message: "清除后登录时需要重新填写 API ID 和 API Hash。",
+                  cancelLabel: "返回", confirmLabel: "清除",
+                })) return
+                clearSecret(API_KEY)
+                savedApiState.setValue(null)
+                setApiId("")
+                setApiHash("")
+                show("success", "已清除保存的 API 配置。")
+              })
+            }} />}
+        </Section>}
+        <Section header={<Text>{savedApi && page === "api" ? "更换为新的配置" : "第一步 · Telegram API"}</Text>}
           footer={<Text>
             {page === "login"
               ? "在 my.telegram.org 的 API development tools 申请。若之前在设置里保存过，这两项可以留空。"
               : "在 my.telegram.org 的 API development tools 申请，只保存在本机钥匙串。"}
           </Text>}>
           <TextField title="API ID" prompt="数字 API ID" value={apiId}
-            onChanged={setApiId} keyboardType="numberPad" disabled={busy} />
-          <SecureField title="API Hash" prompt="32 位 API Hash" value={apiHash}
+            onChanged={setApiId} disabled={busy} />
+          <TextField title="API Hash"
+            prompt={savedApi && page === "login" ? "已保存，留空不变" : "32 位 API Hash"}
+            value={apiHash}
             onChanged={setApiHash} autocorrectionDisabled disabled={busy} />
         </Section>
         {page === "login" ?
-          <Section header={<Text>第二步 · 手机号</Text>}>
+          <Section header={<Text>第二步 · 手机号</Text>}
+            footer={<Text>点继续登录后，验证码和两步验证密码会以弹窗形式让你填写。</Text>}>
             <TextField title="手机号" prompt="含国际区号，例如 +86…" value={phone}
-              onChanged={setPhone} keyboardType="phonePad" disabled={busy} />
+              onChanged={setPhone} disabled={busy} />
             <Button title={operation === "login" ? "正在登录…" : "继续登录"}
               buttonStyle="borderedProminent" controlSize="large"
               disabled={busy} action={signIn} />
@@ -562,35 +606,35 @@ function ExporterView({ runtime, saved, startupError }: {
           <Section>
             <Button title="保存 API 配置" buttonStyle="borderedProminent"
               controlSize="large" disabled={busy}
-              action={() => perform("settings", "无法保存 API 配置。", async () => {
-                saveSecret(API_KEY, credentials(false))
-                setApiHash("")
-                setPage("settings")
-                show("success", "已保存 API 配置。")
-              })} />
+              action={() => {
+                Keyboard.hide()
+                perform("settings", "无法保存 API 配置。", async () => {
+                  saveSecret(API_KEY, credentials(false))
+                  savedApiState.setValue(loadAPI())
+                  setApiHash("")
+                  pageState.setValue("settings")
+                  show("success", "已保存 API 配置。")
+                })
+              }} />
           </Section>}
       </>}
-
-      {page === "login" && challenge && <Section header={<Text>{challenge.title}</Text>}>
-        {challenge.detail && <Text>{challenge.detail}</Text>}
-        {challenge.kind === "email" ?
-          <TextField key="email" title="邮箱" prompt="请输入邮箱地址" value={reply}
-            onChanged={setReply} keyboardType="emailAddress"
-            autocorrectionDisabled autofocus /> :
-          <SecureField key={challenge.kind} title={challenge.title}
-            prompt={challenge.kind === "code" ? "请输入验证码" : "请输入密码"}
-            value={reply} onChanged={setReply} autofocus
-            keyboardType={challenge.kind === "code" ? "numberPad" : "default"} />}
-        <Button title="提交" buttonStyle="borderedProminent" controlSize="large"
-          disabled={!reply.trim()} action={() => submitInput(false)} />
-        <Button title="取消登录" role="cancel" action={() => submitInput(true)} />
-      </Section>}
 
       {page === "settings" && <>
         <Section header={<Text>登录与凭据</Text>}
           footer={login ? <Text>已登录时不能修改 API 配置，先退出登录再改。</Text> : undefined}>
-          <Button title="设置 API ID 与 API Hash" systemImage="key"
-            disabled={busy || !!login} action={() => openCredentials("api")} />
+          <HStack spacing={12}>
+            <Image systemName={savedApi ? "checkmark.seal.fill" : "key"} />
+            <VStack alignment="leading" spacing={2}>
+              <Text>{savedApi ? "API 配置已保存" : "API 配置未设置"}</Text>
+              <Text font="caption" foregroundStyle="secondaryLabel">
+                {savedApi ? `API ID ${maskApiId(savedApi.apiId)} · 登录时自动使用` : "登录前需要先填写"}
+              </Text>
+            </VStack>
+            <Spacer />
+          </HStack>
+          <Button title={savedApi ? "查看或更换 API 配置" : "设置 API ID 与 API Hash"}
+            systemImage="key" disabled={busy || !!login}
+            action={() => openCredentials("api")} />
           <Button title="退出 Telegram 登录…" disabled={busy || !login}
             role="destructive" action={() => signOut(true)} />
           <Button title="清除本机登录信息…" disabled={busy}
@@ -601,13 +645,13 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.0 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.1 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
       </>}
 
-      {busy && !exporting && operation !== "channels" && !challenge &&
+      {busy && !exporting && operation !== "channels" &&
         <Section>
           <HStack spacing={10}>
             <ProgressView />
