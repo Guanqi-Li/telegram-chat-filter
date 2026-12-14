@@ -501,71 +501,65 @@ function ExporterView({ runtime, saved, startupError }: {
     filter: "聊天记录筛选", home: "导出聊天记录", settings: "设置",
     login: "登录 Telegram", api: "Telegram API 配置",
   }
-  const channelsRequested = { current: false }
-  useEffect(() => {
-    if (page === "home" && saved && !channelsRequested.current) {
-      channelsRequested.current = true
-      setTimeout(loadChannels, 400)
-    }
-  }, [page])
+
   const complete = !!checkpoint?.complete
   const hasProgress = !!checkpoint?.pages
 
   if (page === "filter") {
     return <NavigationStack>
       <FilterHome latest={latestState.value}
-        onExport={() => pageState.setValue("home")} />
+        onExport={() => {
+          pageState.setValue("home")
+          if (loginState.value && !channels.value.length && !runtime.operation) {
+            statusState.setValue("正在获取频道列表…")
+            setTimeout(loadChannels, 400)
+          }
+        }} />
     </NavigationStack>
   }
-  return <NavigationStack>
-    <List navigationTitle={page === "home" ? statusState.value : titles[page]}
-      toast={{
-        isPresented: toastPresented, message: toastMessage.value,
-        duration: 3, position: "top",
-      }} navigationBarTitleDisplayMode="inline"
-      listStyle="insetGroup"
-      scrollDismissesKeyboard="immediately"
-      toolbar={{
-        cancellationAction: <Button
-          title={page === "home" ? "筛选" : "返回"}
-          action={() => { void goBack() }} />,
-        primaryAction: page === "home" && Script.supportsMinimization() ?
-          <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
-        keyboard: <HStack padding>
+
+  if (page === "home") {
+    // Export page in the same liquid-glass style as the filter home.
+    return <NavigationStack>
+      <VStack spacing={14} padding={{ horizontal: 14, top: 8 }}
+        frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "top" }}
+        background="secondarySystemBackground"
+        navigationContainerBackground="secondarySystemBackground"
+        navigationTitle={statusState.value} navigationBarTitleDisplayMode="inline"
+        toolbar={{
+          cancellationAction: <Button title="筛选" action={() => { void goBack() }} />,
+          primaryAction: Script.supportsMinimization() ?
+            <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
+        }}>
+        <HStack spacing={14} padding={16}
+          frame={{ maxWidth: "infinity", alignment: "leading" }}
+          glassEffect={{ type: "rect", cornerRadius: 20 }}>
+          {login && avatarState.value ?
+            <Image filePath={avatarState.value} resizable scaleToFill
+              frame={{ width: 40, height: 40 }} clipShape="circle" /> :
+            <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
+              font="largeTitle" foregroundStyle="systemBlue" />}
+          <VStack alignment="leading" spacing={3}>
+            <Text font="title3">{login ? login.label : "未登录"}</Text>
+            <Text font="caption" foregroundStyle="secondaryLabel">
+              {login ? "已登录 · 可导出已加入的频道" : "登录后可导出你已加入的频道"}
+            </Text>
+          </VStack>
           <Spacer />
-          <Button title="完成" action={() => hideKeyboard()} />
-        </HStack>,
-      }}>
+          {!login && <Button title="登录" buttonStyle="glass"
+            action={() => openCredentials("login")} />}
+        </HStack>
 
-      {page === "home" && <>
-        <Section>
-          <HStack spacing={14}>
-            {login && avatarState.value ?
-              <Image filePath={avatarState.value} resizable scaleToFill
-                frame={{ width: 40, height: 40 }} clipShape="circle" /> :
-              <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
-                font="largeTitle" foregroundStyle="systemBlue" />}
-            <VStack alignment="leading" spacing={3}>
-              <Text font="title3">{login ? login.label : "未登录"}</Text>
-              <Text font="caption" foregroundStyle="secondaryLabel">
-                {login ? "已登录 · 可导出已加入的频道" : "登录后可导出你已加入的频道"}
-              </Text>
-            </VStack>
-            <Spacer />
-          </HStack>
-          {!login && <Button title="登录 Telegram" systemImage="person.badge.key"
-            {...pressStyle("login")}
-            action={press("login", () => openCredentials("login"))} />}
-        </Section>
-
-        <Section>
+        <HStack spacing={8} frame={{ maxWidth: "infinity", height: 44 }}>
           {channels.value.length ?
-            <Menu buttonStyle="plain" label={
+            <Menu buttonStyle="plain" frame={{ maxWidth: "infinity" }} label={
               <HStack spacing={10} padding={{ horizontal: 14 }}
                 frame={{ maxWidth: "infinity", height: 44 }}
                 contentShape="capsule" glassEffect={{ type: "rect", cornerRadius: 22 }}>
                 <Image systemName="megaphone.fill" foregroundStyle="systemOrange" />
-                <Text foregroundStyle="accentColor" lineLimit={1}>{selected ? selected.name : "请选择频道"}</Text>
+                <Text foregroundStyle="accentColor" lineLimit={1}>
+                  {selected ? selected.name : "请选择频道"}
+                </Text>
                 <Spacer />
                 <Image systemName="chevron.down" font="caption" foregroundStyle="accentColor" />
               </HStack>}>
@@ -574,31 +568,38 @@ function ExporterView({ runtime, saved, startupError }: {
                   systemImage={channel.id === selected?.id ? "checkmark" : undefined}
                   action={() => select(channel)} />)}
             </Menu> :
-            <Text foregroundStyle="secondaryLabel">
-              {login ? "频道列表加载完成后在这里选择" : "登录后自动获取频道列表"}
-            </Text>}
-          {login && operation !== "channels" &&
-            <Button title="重新获取频道列表" systemImage="arrow.clockwise"
-              {...pressStyle("channels")}
-              action={press("channels", () => setTimeout(loadChannels, 100))} />}
-        </Section>
-
-        <Section>
-          <VStack alignment="leading" spacing={6}>
-            <HStack spacing={10}>
-              <Text font="largeTitle" monospacedDigit>{`${checkpoint?.count ?? 0}`}</Text>
-              <Text foregroundStyle="secondaryLabel">条消息</Text>
-              {exporting && <ProgressView />}
-              {exporting && <Text foregroundStyle="secondaryLabel">正在获取…</Text>}
+            <HStack padding={{ horizontal: 14 }}
+              frame={{ maxWidth: "infinity", height: 44 }}
+              glassEffect={{ type: "rect", cornerRadius: 22 }}>
+              <Text foregroundStyle="secondaryLabel">
+                {login ? "正在获取频道列表…" : "登录后自动获取频道列表"}
+              </Text>
               <Spacer />
-            </HStack>
-            <Text font="caption" foregroundStyle="secondaryLabel">
-              {!selected ? "先选择一个频道" :
-                exporting ? "正在分页读取频道历史…" :
-                complete ? "历史已全部读取完成" :
-                hasProgress ? "有可继续的本地断点" : "将从最新消息读到最早可见的历史"}
-            </Text>
-          </VStack>
+            </HStack>}
+          {login && operation !== "channels" &&
+            <Button accessibilityLabel="重新获取频道列表" buttonStyle="glass"
+              fixedSize={{ horizontal: true, vertical: false }}
+              action={() => setTimeout(loadChannels, 100)}>
+              <Image systemName="arrow.clockwise" frame={{ minWidth: 20, minHeight: 28 }} />
+            </Button>}
+        </HStack>
+
+        <VStack alignment="leading" spacing={12} padding={16}
+          frame={{ maxWidth: "infinity", alignment: "leading" }}
+          glassEffect={{ type: "rect", cornerRadius: 20 }}>
+          <HStack spacing={10}>
+            <Text font="largeTitle" monospacedDigit>{`${checkpoint?.count ?? 0}`}</Text>
+            <Text foregroundStyle="secondaryLabel">条消息</Text>
+            {exporting && <ProgressView />}
+            {exporting && <Text foregroundStyle="secondaryLabel">正在获取…</Text>}
+            <Spacer />
+          </HStack>
+          <Text font="caption" foregroundStyle="secondaryLabel">
+            {!selected ? "先选择一个频道" :
+              exporting ? "正在分页读取频道历史…" :
+              complete ? "历史已全部读取完成" :
+              hasProgress ? "有可继续的本地断点" : "将从最新消息读到最早可见的历史"}
+          </Text>
           <HStack spacing={10}>
             {!exporting && <Button
               title={hasProgress && !complete ? "继续获取" : "获取聊天记录"}
@@ -614,22 +615,38 @@ function ExporterView({ runtime, saved, startupError }: {
           </HStack>
           {(hasProgress || complete) && <Button
             title="清除本频道进度…" systemImage="trash" role="destructive"
-            {...pressStyle("erase")}
-            disabled={busy && !exporting} action={press("erase", erase)} />}
-          {!complete && selected &&
-            <Text font="caption" foregroundStyle="secondaryLabel">
-              获取完成后可保存为 JSON 到 Scripting 文档目录，文件名为频道名。
-            </Text>}
-        </Section>
+            disabled={busy && !exporting} action={erase} />}
+        </VStack>
 
-        <Section>
-          <Button title="设置" systemImage="gearshape" {...pressStyle("settings")}
-            action={press("settings", () => {
-              toastPresented.setValue(false)
-              pageState.setValue("settings")
-            })} />
-        </Section>
-      </>}
+        <Button title="设置" systemImage="gearshape" buttonStyle="glass"
+          frame={{ maxWidth: "infinity", height: 44 }}
+          action={() => {
+            toastPresented.setValue(false)
+            pageState.setValue("settings")
+          }} />
+        <Spacer />
+      </VStack>
+    </NavigationStack>
+  }
+  return <NavigationStack>
+    <List navigationTitle={titles[page]}
+      toast={{
+        isPresented: toastPresented, message: toastMessage.value,
+        duration: 3, position: "top",
+      }} navigationBarTitleDisplayMode="inline"
+      listStyle="insetGroup"
+      scrollDismissesKeyboard="immediately"
+      toolbar={{
+        cancellationAction: <Button
+          title="返回"
+          action={() => { void goBack() }} />,
+        primaryAction: Script.supportsMinimization() ?
+          <Button title="最小化" action={async () => { await Script.minimize() }} /> : undefined,
+        keyboard: <HStack padding>
+          <Spacer />
+          <Button title="完成" action={() => hideKeyboard()} />
+        </HStack>,
+      }}>
 
       {(page === "api" || page === "login") && <>
         {savedApi && <Section>

@@ -185,7 +185,7 @@ export function FilterHome({ onExport, latest }: {
     background="secondarySystemBackground" navigationContainerBackground="secondarySystemBackground"
     navigationTitle="聊天记录筛选" navigationBarTitleDisplayMode="inline" toolbar={{
       cancellationAction: <Button title="退出" action={() => dismiss()} />,
-      primaryAction: Script.supportsMinimization() ? <Button title="最小化" systemImage="minus.circle" action={() => { void Script.minimize().then(ok => { if (!ok) setNotice("当前窗口不能最小化。") }).catch(e => setNotice(errorText(e))) }} /> : undefined
+      primaryAction: <Button title="Telegram" systemImage="paperplane.fill" action={onExport} />
     }}>
     <HStack spacing={8} frame={{ maxWidth: "infinity", height: 44 }}>
       <Menu buttonStyle="plain" frame={{ maxWidth: "infinity" }} label={
@@ -211,8 +211,6 @@ export function FilterHome({ onExport, latest }: {
       </Button>
       <Button title="导入" buttonStyle="glass" disabled={busy}
         fixedSize={{ horizontal: true, vertical: false }} action={() => { void importFile() }} />
-      <Button title="Telegram" buttonStyle="glass" systemImage="square.and.arrow.up"
-        fixedSize={{ horizontal: true, vertical: false }} action={onExport} />
     </HStack>
     <HStack spacing={6} padding={{ horizontal: 2 }}>
       <Text font="caption" foregroundStyle="secondary" lineLimit={1} frame={{ maxWidth: "infinity", alignment: "leading" }}>{filename}</Text>
