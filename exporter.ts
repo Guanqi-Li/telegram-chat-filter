@@ -93,3 +93,22 @@ export async function saveFile(archive: Archive, channel: Channel, format: Forma
     }
   }
 }
+
+// Save as <channel name>.json in Scripting's own documents directory,
+// overwriting any same-name file. No folder picker needed.
+export async function saveJsonToDocuments(archive: Archive, channel: Channel) {
+  const { openSync, writeSync, closeSync } = await import("node:fs")
+  const name = channel.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim()
+  const safeName = [...name].slice(0, 60).join("") || "Telegram"
+  const fileName = `${safeName}.json`
+  const path = join(FileManager.documentsDirectory, fileName)
+  const fd = openSync(path, "w")
+  try {
+    await archive.writeOutput(channel.name, "json", text => {
+      writeSync(fd, text)
+    }, () => {})
+  } finally {
+    closeSync(fd)
+  }
+  return fileName
+}

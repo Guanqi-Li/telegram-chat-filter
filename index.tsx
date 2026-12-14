@@ -1,12 +1,12 @@
 import {
-  Button, HStack, Image, Label, List, Navigation, NavigationStack,
+  Button, HStack, Image, Label, List, Navigation, NavigationStack, Picker,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
   useObservable, useState,
 } from "scripting"
 import { rmSync } from "node:fs"
 import { Archive } from "./archive"
-import type { Checkpoint, Format } from "./archive"
-import { PAGE_ROOT, readHistory, rememberWait, saveFile, waitRemaining } from "./exporter"
+import type { Checkpoint } from "./archive"
+import { PAGE_ROOT, readHistory, rememberWait, saveJsonToDocuments, waitRemaining } from "./exporter"
 import {
   API_KEY, LOGIN_KEY, Telegram, clearSecret, explain, loadAPI, loadLogin,
   saveSecret, sessionExpired, validAPI, waitSeconds,
@@ -14,7 +14,7 @@ import {
 import type { Channel, Credentials, SavedLogin } from "./telegram"
 
 type Operation = "login" | "channels" | "export" | "save" | "settings" | "signout" | "erase"
-type Page = "home" | "channels" | "settings" | "login" | "api"
+type Page = "home" | "settings" | "login" | "api"
 type Notice = { kind: "info" | "error" | "success"; text: string }
 
 const OPERATION_LABEL: Record<Operation, string> = {
@@ -31,6 +31,7 @@ function hideKeyboard() {
 }
 
 type Runtime = {
+  autoLoaded?: boolean
   client?: Telegram
   work?: AbortController
   channelsWork?: AbortController
@@ -59,8 +60,8 @@ function ExporterView({ runtime, saved, startupError }: {
     startupError ? { kind: "error", text: startupError } : null)
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
   const channels = useObservable<Channel[]>([])
-  const visibleChannels = useObservable<Channel[]>([])
-  const [query, setQuery] = useState("")
+  const statusState = useObservable<string>(
+    saved ? "正在获取频道列表…" : "未登录")
   const [apiId, setApiId] = useState("")
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
@@ -84,18 +85,9 @@ function ExporterView({ runtime, saved, startupError }: {
     return text.length > 4 ? `${text.slice(0, 2)}•••${text.slice(-2)}` : text
   }
 
-  function applyFilter(list: Channel[], text: string) {
-    const search = text.trim().toLowerCase()
-    const filtered = list
-      .filter(channel => !search || channel.name.toLowerCase().includes(search) ||
-        (channel.username && ("@" + channel.username.toLowerCase()).includes(search)))
-      .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans"))
-    visibleChannels.setValue(filtered.slice(0, 100))
-  }
-
   function updateChannels(list: Channel[]) {
-    channels.setValue(list)
-    applyFilter(list, query)
+    channels.setValue(
+      [...list].sort((a, b) => a.name.localeCompare(b.name, "zh-Hans")))
   }
 
   function openCredentials(destination: "api" | "login") {
@@ -239,7 +231,7 @@ function ExporterView({ runtime, saved, startupError }: {
       const controller = new AbortController()
       runtime.channelsWork = controller
       try {
-        show("info", "正在读取频道…")
+        statusState.setValue("正在获取频道列表…")
         const client = await connection(login, controller.signal)
         const found = new Map<string, Channel>()
         let lastPaint = 0
@@ -262,16 +254,12 @@ function ExporterView({ runtime, saved, startupError }: {
         }
         await closeClient(runtime)
         if (controller.signal.aborted) {
-          show("info", "已取消刷新，列表为已读到的部分。")
+          statusState.setValue(`已取消获取，已找到 ${latest.length} 个频道`)
         } else if (!latest.length) {
-          show("info", "当前账号没有已加入的频道。")
+          statusState.setValue("当前账号没有已加入的频道")
         } else {
           noticeState.setValue(null)
-          await Dialog.alert({
-            title: "频道加载完成",
-            message: `已找到 ${latest.length} 个频道。如果列表没有显示，点「刷新界面」。`,
-            buttonLabel: "好",
-          })
+          statusState.setValue(`已获取 ${latest.length} 个频道`)
         }
       } finally {
         delete runtime.channelsWork
@@ -285,12 +273,7 @@ function ExporterView({ runtime, saved, startupError }: {
       show("info", `正在${OPERATION_LABEL[runtime.operation]}，请先完成或取消。`)
       return
     }
-    hideKeyboard()
-    runtime.channelsWork?.abort()
     selectedState.setValue(channel)
-    setQuery("")
-    applyFilter(channels.value, "")
-    pageState.setValue("home")
     noticeState.setValue(null)
     try {
       checkpointState.setValue(new Archive(PAGE_ROOT(), login.account, channel.id).read())
@@ -366,13 +349,17 @@ function ExporterView({ runtime, saved, startupError }: {
     })
   }
 
-  function save(format: Format) {
+  function save() {
     if (!login || !selected) return
-    perform("save", "文件保存失败，请检查目标位置的权限和剩余空间。", async () => {
+    perform("save", "文件保存失败，请检查剩余空间。", async () => {
       const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
-      const file = await saveFile(archive, selected, format,
-        text => show("info", text))
-      show(file ? "success" : "info", file ? `已保存 ${file}` : "已取消保存，可再次选择文件夹。")
+      const file = await saveJsonToDocuments(archive, selected)
+      await Dialog.alert({
+        title: "已保存",
+        message: `${file} 已保存到 Scripting 的文档目录，同名文件已覆盖。`,
+        buttonLabel: "好",
+      })
+      show("success", `已保存 ${file}`)
     })
   }
 
@@ -396,7 +383,7 @@ function ExporterView({ runtime, saved, startupError }: {
       updateChannels([])
       selectedState.setValue(null)
       checkpointState.setValue(null)
-      setQuery("")
+      statusState.setValue("未登录")
       pageState.setValue("home")
       show("success", serverConfirmed ? "本机登录会话已清除。" :
         "本机登录会话已清除。Telegram 未确认撤销，请在 Telegram 的「设置 → 设备」中结束此会话。")
@@ -431,11 +418,20 @@ function ExporterView({ runtime, saved, startupError }: {
     setPhone("")
     noticeState.setValue(null)
     pageState.setValue(page === "api" ? "settings" : "home")
+    if (page !== "api" && loginState.value && !channels.value.length &&
+        !runtime.operation) {
+      statusState.setValue("正在获取频道列表…")
+      setTimeout(loadChannels, 400)
+    }
   }
 
   const titles: Record<Page, string> = {
-    home: "Telegram 频道导出", channels: "选择频道", settings: "设置",
+    home: "Telegram 频道导出", settings: "设置",
     login: "登录 Telegram", api: "Telegram API 配置",
+  }
+  if (saved && !runtime.autoLoaded) {
+    runtime.autoLoaded = true
+    setTimeout(loadChannels, 600)
   }
   const complete = !!checkpoint?.complete
   const hasProgress = !!checkpoint?.pages
@@ -467,6 +463,17 @@ function ExporterView({ runtime, saved, startupError }: {
       {banner}
 
       {page === "home" && <>
+        <Section>
+          <HStack spacing={10}>
+            <Image systemName={operation === "channels" ? "arrow.triangle.2.circlepath" :
+              login ? "checkmark.circle.fill" : "person.crop.circle"} />
+            <Text>{statusState.value}</Text>
+            <Spacer />
+            {login && operation !== "channels" &&
+              <Button title="重新获取" action={() => setTimeout(loadChannels, 100)} />}
+          </HStack>
+        </Section>
+
         <Section header={<Text>账号</Text>}>
           <HStack spacing={12}>
             <Image systemName={login ? "person.crop.circle.fill" : "person.crop.circle"}
@@ -484,31 +491,19 @@ function ExporterView({ runtime, saved, startupError }: {
         </Section>
 
         <Section header={<Text>频道</Text>}>
-          {selected ?
-            <HStack spacing={12}>
-              <Image systemName={selected.username ? "megaphone.fill" : "lock.fill"} font="title3" />
-              <VStack alignment="leading" spacing={2}>
-                <Text font="headline">{selected.name}</Text>
-                <Text font="caption" foregroundStyle="secondaryLabel">
-                  {selected.username ? "@" + selected.username : "私人频道"}
-                </Text>
-              </VStack>
-              <Spacer />
-            </HStack> :
-            <Text foregroundStyle="secondaryLabel">还没有选择频道</Text>}
-          <Button title={selected ? "更换频道" : "选择频道"} systemImage="list.bullet"
-            action={() => {
-              let saved: SavedLogin | null = null
-              try { saved = loadLogin() } catch { saved = null }
-              if (saved && !loginState.value) loginState.setValue(saved)
-              if (!saved && !login) {
-                show("info", "请先登录 Telegram，再选择频道。")
-                return
-              }
-              noticeState.setValue(null)
-              pageState.setValue("channels")
-              if (!channels.value.length) setTimeout(loadChannels, 350)
-            }} />
+          {channels.value.length ?
+            <Picker title="选择频道" pickerStyle="menu"
+              value={selected?.id ?? ""}
+              onChanged={(id: string) => {
+                const channel = channels.value.find(item => item.id === id)
+                if (channel) select(channel)
+              }}>
+              {channels.value.map(channel =>
+                <Text key={channel.id} tag={channel.id}>{channel.name}</Text>)}
+            </Picker> :
+            <Text foregroundStyle="secondaryLabel">
+              {login ? "频道列表加载完成后在这里选择" : "登录后自动获取频道列表"}
+            </Text>}
         </Section>
 
         <Section header={<Text>导出</Text>}>
@@ -523,25 +518,22 @@ function ExporterView({ runtime, saved, startupError }: {
             {exporting && <ProgressView />}
           </VStack>
           {!exporting && <Button
-            title={hasProgress && !complete ? "继续导出" : "开始导出"}
+            title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
             systemImage="arrow.down.circle.fill"
            
             disabled={!selected || busy || complete} action={start} />}
-          {exporting && <Button title="暂停导出" systemImage="pause.circle.fill"
+          {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
            
             action={() => runtime.work?.abort()} />}
           {(hasProgress || complete) && <Button
             title="清除本频道进度…" systemImage="trash" role="destructive"
             disabled={busy && !exporting} action={erase} />}
-        </Section>
-
-        <Section header={<Text>保存文件</Text>}
-          footer={!complete && selected ?
-            <Text>读取完成后才能保存为文件。</Text> : undefined}>
-          <Button title="保存 TXT 到「文件」" systemImage="doc.text"
-            disabled={busy || !complete} action={() => save("txt")} />
-          <Button title="保存 JSON 到「文件」" systemImage="curlybraces"
-            disabled={busy || !complete} action={() => save("json")} />
+          <Button title="保存" systemImage="square.and.arrow.down"
+            disabled={busy || !complete} action={save} />
+          {!complete && selected &&
+            <Text font="caption" foregroundStyle="secondaryLabel">
+              获取完成后可保存为 JSON 到 Scripting 文档目录，文件名为频道名。
+            </Text>}
         </Section>
 
         <Section>
@@ -549,50 +541,6 @@ function ExporterView({ runtime, saved, startupError }: {
             noticeState.setValue(null)
             pageState.setValue("settings")
           }} />
-        </Section>
-      </>}
-
-      {page === "channels" && <>
-        <Section>
-          <TextField title="搜索" prompt="频道名称或 @用户名" value={query}
-            onChanged={(text: string) => {
-              if (text === query) return
-              setQuery(text)
-              applyFilter(channels.value, text)
-            }}
-            autocorrectionDisabled />
-          {operation === "channels" ?
-            <Button title="取消刷新" systemImage="xmark.circle"
-              action={() => runtime.channelsWork?.abort()} /> :
-            <Button title="刷新频道列表" systemImage="arrow.clockwise"
-              disabled={busy} action={loadChannels} />}
-          <Button title="刷新界面" systemImage="arrow.triangle.2.circlepath"
-            action={() => {
-              applyFilter(channels.value, query)
-              show("info", operation === "channels"
-                ? `正在读取…已找到 ${channels.value.length} 个频道`
-                : `共 ${channels.value.length} 个频道`)
-            }} />
-        </Section>
-        <Section header={<Text>{`已加入的频道（${channels.value.length}）`}</Text>}
-          footer={channels.value.length > 100 && !query ?
-            <Text>频道较多，只显示前 100 个，用上方搜索找其余频道。</Text> : undefined}>
-          {visibleChannels.value.map(channel =>
-            <Button key={channel.id} action={() => select(channel)}>
-              <HStack spacing={8}>
-                <Text>{channel.name}</Text>
-                <Spacer />
-                <Text font="caption" foregroundStyle="secondaryLabel">
-                  {channel.username ? "@" + channel.username : "私人频道"}
-                </Text>
-                {channel.id === selected?.id &&
-                  <Image systemName="checkmark.circle.fill" />}
-              </HStack>
-            </Button>)}
-          {!visibleChannels.value.length && <Text foregroundStyle="secondaryLabel">
-            {operation === "channels" ? "正在读取…" :
-              query ? "没有符合搜索的频道。" : "暂无频道，点上方刷新试试。"}
-          </Text>}
         </Section>
       </>}
 
@@ -687,7 +635,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.2.4 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.0 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
