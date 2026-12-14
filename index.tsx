@@ -50,7 +50,7 @@ function ExporterView({ runtime, saved, startupError }: {
   const checkpointState = useObservable<Checkpoint | null>(null)
   const noticeState = useObservable<Notice | null>(
     startupError ? { kind: "error", text: startupError } : null)
-  const savedApiState = useObservable<Credentials | null>(loadAPI())
+  const savedApiState = useObservable<Credentials | null>(() => loadAPI())
   const channels = useObservable<Channel[]>([])
   const visibleChannels = useObservable<Channel[]>([])
   const [query, setQuery] = useState("")
@@ -425,7 +425,6 @@ function ExporterView({ runtime, saved, startupError }: {
     <List navigationTitle={titles[page]} navigationBarTitleDisplayMode="inline"
       listStyle="insetGroup"
       scrollDismissesKeyboard="immediately"
-      onTapGesture={() => Keyboard.hide()}
       toolbar={{
         cancellationAction: <Button
           title={page === "home" ? "关闭" : "返回"}
@@ -645,7 +644,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.1 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.2 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
