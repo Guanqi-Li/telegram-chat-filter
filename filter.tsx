@@ -211,7 +211,7 @@ export function FilterHome({ onExport, latest }: {
       </Button>
       <Button title="导入" buttonStyle="glass" disabled={busy}
         fixedSize={{ horizontal: true, vertical: false }} action={() => { void importFile() }} />
-      <Button title="导出" buttonStyle="glass" systemImage="square.and.arrow.up"
+      <Button title="Telegram" buttonStyle="glass" systemImage="square.and.arrow.up"
         fixedSize={{ horizontal: true, vertical: false }} action={onExport} />
     </HStack>
     <HStack spacing={6} padding={{ horizontal: 2 }}>
