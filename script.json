@@ -1,11 +1,16 @@
 {
-  "name": "Telegram",
+  "name": "Telegram聊天记录筛选",
   "entry": "index.tsx",
-  "version": "2.0.3",
+  "version": "2.2.0",
   "icon": "paperplane.fill",
   "color": "#1685CA",
   "description": "Export Telegram channel history and filter chat records on iPhone.",
-  "localizedNames": { "zh": "Telegram", "en": "Telegram" },
-  "localizedDescriptions": { "zh": "导出 Telegram 频道聊天记录并按关键词筛选，点行直达原消息。" },
+  "localizedNames": {
+    "zh": "Telegram聊天记录筛选",
+    "en": "Telegram Chat Filter"
+  },
+  "localizedDescriptions": {
+    "zh": "导出 Telegram 频道聊天记录并按关键词筛选，点行直达原消息。"
+  },
   "runInApp": true
 }

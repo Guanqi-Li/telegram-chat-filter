@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Archive } from "./archive"
 import type { Checkpoint } from "./archive"
-import { PAGE_ROOT, readHistory, rememberWait, saveJsonToDocuments, waitRemaining } from "./exporter"
+import { EXPORT_FOLDER, PAGE_ROOT, readHistory, rememberWait, saveJsonToDocuments, waitRemaining } from "./exporter"
 import {
   API_KEY, LOGIN_KEY, Telegram, clearSecret, explain, loadAPI, loadLogin,
   saveSecret, sessionExpired, validAPI, waitSeconds,
@@ -425,7 +425,7 @@ function ExporterView({ runtime, saved, startupError }: {
       const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
       const file = await saveJsonToDocuments(archive, selected)
       const latest: LatestExport = {
-        path: join(FileManager.documentsDirectory, file), name: file,
+        path: join(FileManager.documentsDirectory, EXPORT_FOLDER, file), name: file,
         version: Date.now(),
       }
       try { Storage.set("telegram.latestExport.v1", latest) } catch { /* optional */ }
@@ -738,7 +738,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 2.0.0 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram聊天记录筛选 2.2.0 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
@@ -761,7 +761,7 @@ async function main() {
     })
   } catch {
     await Dialog.alert({
-      title: "Telegram",
+      title: "Telegram聊天记录筛选",
       message: "脚本界面启动失败，请更新 Scripting 后重试。",
       buttonLabel: "好",
     })

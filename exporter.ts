@@ -102,14 +102,18 @@ export async function saveFile(archive: Archive, channel: Channel, format: Forma
   }
 }
 
-// Save as <channel name>.json in Scripting's own documents directory,
-// overwriting any same-name file. No folder picker needed.
+export const EXPORT_FOLDER = "Telegram聊天记录筛选"
+
+// Save as <channel name>.json inside a script-named subfolder of Scripting's
+// documents directory, overwriting any same-name file.
 export async function saveJsonToDocuments(archive: Archive, channel: Channel) {
-  const { openSync, writeSync, closeSync } = await import("node:fs")
+  const { mkdirSync, openSync, writeSync, closeSync } = await import("node:fs")
   const name = channel.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim()
   const safeName = [...name].slice(0, 60).join("") || "Telegram"
   const fileName = `${safeName}.json`
-  const path = join(FileManager.documentsDirectory, fileName)
+  const folder = join(FileManager.documentsDirectory, EXPORT_FOLDER)
+  mkdirSync(folder, { recursive: true })
+  const path = join(folder, fileName)
   const fd = openSync(path, "w")
   try {
     await archive.writeOutput(exportChannel(channel), "json", text => {
