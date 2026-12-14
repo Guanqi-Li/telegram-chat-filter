@@ -317,9 +317,22 @@ function ExporterView({ runtime, saved, startupError }: {
           else if (state.complete) show("success", "历史读取完成，可以保存文件了。")
           else noticeState.setValue(null)
         })
+        // Disconnect before announcing: while connected, update traffic
+        // starves UI repaint, so progress/completion would be invisible.
+        await closeClient(runtime)
+        const done = archive.read()
+        if (!controller.signal.aborted && done.complete) {
+          checkpointState.setValue(done)
+          await Dialog.alert({
+            title: "历史读取完成",
+            message: `共 ${done.count} 条消息。现在可以点「保存 TXT」或「保存 JSON」。`,
+            buttonLabel: "好",
+          })
+        }
       } catch (error) {
         if (!controller.signal.aborted) throw error
       } finally {
+        await closeClient(runtime)
         if (controller.signal.aborted && !runtime.closing) {
           show("info", "已暂停，断点已保留，下次可继续。")
         }
@@ -674,7 +687,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.2.3 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.2.4 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
