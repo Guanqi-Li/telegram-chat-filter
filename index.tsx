@@ -65,7 +65,9 @@ function ExporterView({ runtime, saved, startupError }: {
   const [apiHash, setApiHash] = useState("")
   const [phone, setPhone] = useState("")
 
-  const login = loginState.value
+  const login = loginState.value ?? (() => {
+    try { return loadLogin() } catch { return null }
+  })()
   const page = pageState.value
   const operation = operationState.value
   const selected = selectedState.value
@@ -90,7 +92,7 @@ function ExporterView({ runtime, saved, startupError }: {
       .filter(channel => !search || channel.name.toLowerCase().includes(search) ||
         (channel.username && ("@" + channel.username.toLowerCase()).includes(search)))
       .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans"))
-    visibleChannels.setValue(filtered)
+    visibleChannels.setValue(filtered.slice(0, 200))
   }
 
   function updateChannels(list: Channel[]) {
@@ -245,10 +247,16 @@ function ExporterView({ runtime, saved, startupError }: {
         show("info", "正在读取频道…")
         const client = await connection(login, controller.signal)
         const found = new Map<string, Channel>()
+        let lastPaint = 0
         await client.channels(batch => {
           if (runtime.closing) return
           for (const channel of batch) found.set(channel.id, channel)
-          updateChannels([...found.values()])
+          const now = Date.now()
+          if (now - lastPaint >= 600) {
+            lastPaint = now
+            updateChannels([...found.values()])
+            show("info", `正在读取频道…已找到 ${found.size} 个`)
+          }
         }, controller.signal)
         if (runtime.closing) return
         const latest = [...found.values()]
@@ -476,7 +484,14 @@ function ExporterView({ runtime, saved, startupError }: {
             </HStack> :
             <Text foregroundStyle="secondaryLabel">还没有选择频道</Text>}
           <Button title={selected ? "更换频道" : "选择频道"} systemImage="list.bullet"
-            disabled={!login} action={() => {
+            action={() => {
+              let saved: SavedLogin | null = null
+              try { saved = loadLogin() } catch { saved = null }
+              if (saved && !loginState.value) loginState.setValue(saved)
+              if (!saved && !login) {
+                show("info", "请先登录 Telegram，再选择频道。")
+                return
+              }
               noticeState.setValue(null)
               pageState.setValue("channels")
               if (!channels.value.length) loadChannels()
@@ -535,18 +550,17 @@ function ExporterView({ runtime, saved, startupError }: {
             <Button title="刷新频道列表" systemImage="arrow.clockwise"
               disabled={busy} action={loadChannels} />}
         </Section>
-        <Section header={<Text>{`已加入的频道（${visibleChannels.value.length}）`}</Text>}>
+        <Section header={<Text>{`已加入的频道（${channels.value.length}）`}</Text>}
+          footer={channels.value.length > 200 && !query ?
+            <Text>频道较多，只显示前 200 个，用上方搜索找其余频道。</Text> : undefined}>
           <ForEach data={visibleChannels} builder={(channel: Channel) =>
             <Button key={channel.id} action={() => select(channel)}>
-              <HStack spacing={12}>
-                <Image systemName={channel.username ? "megaphone" : "lock"} />
-                <VStack alignment="leading" spacing={2}>
-                  <Text>{channel.name}</Text>
-                  <Text font="caption" foregroundStyle="secondaryLabel">
-                    {channel.username ? "@" + channel.username : "私人频道"}
-                  </Text>
-                </VStack>
+              <HStack spacing={8}>
+                <Text>{channel.name}</Text>
                 <Spacer />
+                <Text font="caption" foregroundStyle="secondaryLabel">
+                  {channel.username ? "@" + channel.username : "私人频道"}
+                </Text>
                 {channel.id === selected?.id &&
                   <Image systemName="checkmark.circle.fill" />}
               </HStack>
@@ -649,7 +663,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.4 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.5 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
