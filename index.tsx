@@ -1,7 +1,7 @@
 import {
   Button, HStack, Image, Label, List, Navigation, Menu, NavigationStack,
   ProgressView, Script, Section, Spacer, Text, TextField, VStack,
-  useObservable, useState,
+  useEffect, useObservable, useState,
 } from "scripting"
 import { rmSync } from "node:fs"
 import { Archive } from "./archive"
@@ -31,7 +31,6 @@ function hideKeyboard() {
 }
 
 type Runtime = {
-  autoLoaded?: boolean
   client?: Telegram
   work?: AbortController
   channelsWork?: AbortController
@@ -56,8 +55,8 @@ function ExporterView({ runtime, saved, startupError }: {
   const operationState = useObservable<Operation | undefined>(undefined)
   const selectedState = useObservable<Channel | null>(null)
   const checkpointState = useObservable<Checkpoint | null>(null)
-  const noticeState = useObservable<Notice | null>(
-    startupError ? { kind: "error", text: startupError } : null)
+  const toastPresented = useObservable<boolean>(!!startupError)
+  const toastMessage = useObservable<string>(startupError ?? "")
   const savedApiState = useObservable<Credentials | null>(() => loadAPI())
   const channels = useObservable<Channel[]>([])
   const statusState = useObservable<string>(
@@ -71,21 +70,17 @@ function ExporterView({ runtime, saved, startupError }: {
   const operation = operationState.value
   const selected = selectedState.value
   const checkpoint = checkpointState.value
-  const notice = noticeState.value
   const savedApi = savedApiState.value
   const busy = !!operation
   const exporting = operation === "export"
 
-  function show(kind: Notice["kind"], text: string) {
-    if (!runtime.closing) noticeState.setValue({ kind, text })
+  function show(_kind: Notice["kind"], text: string) {
+    if (runtime.closing) return
+    toastMessage.setValue(text)
+    toastPresented.setValue(true)
   }
 
-  function toast(text: string) {
-    show("success", text)
-    setTimeout(() => {
-      if (noticeState.value?.text === text) noticeState.setValue(null)
-    }, 3000)
-  }
+  function toast(text: string) { show("success", text) }
 
   function maskApiId(id: number) {
     const text = String(id)
@@ -104,7 +99,7 @@ function ExporterView({ runtime, saved, startupError }: {
     setApiId(destination === "login" && saved ? String(saved.apiId) : "")
     setApiHash("")
     setPhone("")
-    noticeState.setValue(null)
+    toastPresented.setValue(false)
     pageState.setValue(destination)
   }
 
@@ -141,6 +136,17 @@ function ExporterView({ runtime, saved, startupError }: {
   // Every long action goes through here. If something is already running the
   // tap is answered with an explanation instead of being silently dropped,
   // which previously made the whole UI look dead.
+  async function performConfirmed(kind: Operation, fallback: string,
+      confirm: { title: string; message: string; confirmLabel: string },
+      action: () => Promise<void>) {
+    if (runtime.operation) {
+      show("info", `正在${OPERATION_LABEL[runtime.operation]}，请等它完成。`)
+      return
+    }
+    if (!await Dialog.confirm({ ...confirm, cancelLabel: "返回" })) return
+    perform(kind, fallback, action)
+  }
+
   function perform(kind: Operation, fallback: string, action: () => Promise<void>) {
     if (runtime.closing) return
     if (runtime.operation) {
@@ -265,7 +271,7 @@ function ExporterView({ runtime, saved, startupError }: {
         } else if (!latest.length) {
           statusState.setValue("当前账号没有已加入的频道")
         } else {
-          noticeState.setValue(null)
+          toastPresented.setValue(false)
           statusState.setValue(`已获取 ${latest.length} 个频道`)
         }
       } finally {
@@ -281,7 +287,7 @@ function ExporterView({ runtime, saved, startupError }: {
       return
     }
     selectedState.setValue(channel)
-    noticeState.setValue(null)
+    toastPresented.setValue(false)
     try {
       checkpointState.setValue(new Archive(PAGE_ROOT(), login.account, channel.id).read())
     } catch (error) {
@@ -292,20 +298,26 @@ function ExporterView({ runtime, saved, startupError }: {
 
   function start() {
     if (!login || !selected) return
-    perform("export", "导出中断。已保存的分页可在下次继续。", async () => {
+    // Immediate feedback in the title, before any async work.
+    statusState.setValue("正在获取聊天记录…")
+    perform("export", "获取中断，已保存的分页可在下次继续。", async () => {
       const controller = new AbortController()
       runtime.work = controller
       try {
-        show("info", "正在连接 Telegram…")
         const client = await connection(login, controller.signal)
         if (controller.signal.aborted) return
         const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
+        if (archive.read().complete) {
+          // Full re-fetch, not incremental: edited history must be fresh.
+          archive.remove()
+          checkpointState.setValue(archive.read())
+        }
         await readHistory(client, selected, login.account, archive, controller.signal, (state, wait) => {
           if (runtime.closing) return
           checkpointState.setValue(state)
-          if (wait) show("info", `Telegram 限速，${wait} 秒后自动继续。`)
-          else if (state.complete) show("success", "历史读取完成，可以保存文件了。")
-          else noticeState.setValue(null)
+          statusState.setValue(wait
+            ? `Telegram 限速，${wait} 秒后自动继续`
+            : `正在获取聊天记录…已获取 ${state.count} 条`)
         })
         // Disconnect before announcing: while connected, update traffic
         // starves UI repaint, so progress/completion would be invisible.
@@ -313,13 +325,16 @@ function ExporterView({ runtime, saved, startupError }: {
         const done = archive.read()
         if (!controller.signal.aborted && done.complete) {
           checkpointState.setValue(done)
+          statusState.setValue(`获取完成，共 ${done.count} 条`)
           toast(`历史读取完成，共 ${done.count} 条，可以保存了`)
         }
       } catch (error) {
+        statusState.setValue("获取聊天记录失败")
         if (!controller.signal.aborted) throw error
       } finally {
         await closeClient(runtime)
         if (controller.signal.aborted && !runtime.closing) {
+          statusState.setValue("已暂停获取")
           show("info", "已暂停，断点已保留，下次可继续。")
         }
         delete runtime.work
@@ -329,12 +344,11 @@ function ExporterView({ runtime, saved, startupError }: {
 
   function erase() {
     if (!login || !selected) return
-    perform("erase", "无法清除本地进度。", async () => {
-      if (!await Dialog.confirm({
-        title: "清除此频道的导出进度？",
-        message: "将删除本机的历史分页和断点。已经存入「文件」App 的导出文件会保留。",
-        cancelLabel: "返回", confirmLabel: "清除",
-      })) return
+    void performConfirmed("erase", "无法清除本地进度。", {
+      title: "清除此频道的导出进度？",
+      message: "将删除本机的历史分页和断点。已经保存的导出文件会保留。",
+      confirmLabel: "清除",
+    }, async () => {
       // Stop a running export first, but never wait forever for it.
       if (runtime.work) {
         runtime.work.abort()
@@ -362,13 +376,12 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function signOut(remote: boolean) {
-    perform("signout", "操作失败，请稍后重试。", async () => {
-      if (!await Dialog.confirm({
-        title: remote ? "退出 Telegram 登录？" : "清除本机登录信息？",
-        message: remote ? "将撤销本脚本的 Telegram 登录，并移除钥匙串中的会话。" :
-          "将移除本脚本钥匙串中的登录会话及 API 配置。",
-        confirmLabel: remote ? "退出登录" : "清除", cancelLabel: "返回",
-      })) return
+    void performConfirmed("signout", "操作失败，请稍后重试。", {
+      title: remote ? "退出 Telegram 登录？" : "清除本机登录信息？",
+      message: remote ? "将撤销本脚本的 Telegram 登录，并移除钥匙串中的会话。" :
+        "将移除本脚本钥匙串中的登录会话及 API 配置。",
+      confirmLabel: remote ? "退出登录" : "清除",
+    }, async () => {
       let serverConfirmed = true
       if (remote && login) {
         try { await (await connection(login)).signOut() }
@@ -389,12 +402,11 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function clearArchives() {
-    perform("settings", "无法清除本地导出缓存。", async () => {
-      if (!await Dialog.confirm({
-        title: "删除本机导出缓存？",
-        message: "将清除本机所有账号的频道分页和断点。已经保存的导出文件会保留。",
-        cancelLabel: "返回", confirmLabel: "删除",
-      })) return
+    void performConfirmed("settings", "无法清除本地导出缓存。", {
+      title: "删除本机导出缓存？",
+      message: "将清除本机所有账号的频道分页和断点。已经保存的导出文件会保留。",
+      confirmLabel: "删除",
+    }, async () => {
       rmSync(PAGE_ROOT(), { force: true, recursive: true })
       checkpointState.setValue(null)
       show("success", "已删除本机导出缓存。")
@@ -414,7 +426,7 @@ function ExporterView({ runtime, saved, startupError }: {
     }
     setApiHash("")
     setPhone("")
-    noticeState.setValue(null)
+    toastPresented.setValue(false)
     pageState.setValue(page === "api" ? "settings" : "home")
     if (page !== "api" && loginState.value && !channels.value.length &&
         !runtime.operation) {
@@ -427,24 +439,18 @@ function ExporterView({ runtime, saved, startupError }: {
     home: "Telegram 频道导出", settings: "设置",
     login: "登录 Telegram", api: "Telegram API 配置",
   }
-  if (saved && !runtime.autoLoaded) {
-    runtime.autoLoaded = true
-    setTimeout(loadChannels, 600)
-  }
+  useEffect(() => {
+    if (saved) setTimeout(loadChannels, 600)
+  }, [])
   const complete = !!checkpoint?.complete
   const hasProgress = !!checkpoint?.pages
 
-  const banner = notice && <Section>
-    <HStack spacing={10}>
-      <Image systemName={notice.kind === "error" ? "exclamationmark.triangle.fill" :
-        notice.kind === "success" ? "checkmark.circle.fill" : "info.circle.fill"}
-        foregroundStyle={notice.kind === "error" ? "systemRed" : undefined} />
-      <Text>{notice.text}</Text>
-    </HStack>
-  </Section>
-
   return <NavigationStack>
-    <List navigationTitle={page === "home" ? statusState.value : titles[page]} navigationBarTitleDisplayMode="inline"
+    <List navigationTitle={page === "home" ? statusState.value : titles[page]}
+      toast={{
+        isPresented: toastPresented, message: toastMessage.value,
+        duration: 3, position: "top",
+      }} navigationBarTitleDisplayMode="inline"
       listStyle="insetGroup"
       scrollDismissesKeyboard="immediately"
       toolbar={{
@@ -458,7 +464,6 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="完成" action={() => hideKeyboard()} />
         </HStack>,
       }}>
-      {banner}
 
       {page === "home" && <>
         <Section header={<Text>账号</Text>}>
@@ -513,7 +518,7 @@ function ExporterView({ runtime, saved, startupError }: {
             title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
             systemImage="arrow.down.circle.fill"
            
-            disabled={!selected || busy || complete} action={start} />}
+            disabled={!selected || busy} action={start} />}
           {exporting && <Button title="暂停获取" systemImage="pause.circle.fill"
            
             action={() => runtime.work?.abort()} />}
@@ -530,7 +535,7 @@ function ExporterView({ runtime, saved, startupError }: {
 
         <Section>
           <Button title="设置" systemImage="gearshape" action={() => {
-            noticeState.setValue(null)
+            toastPresented.setValue(false)
             pageState.setValue("settings")
           }} />
         </Section>
@@ -550,12 +555,11 @@ function ExporterView({ runtime, saved, startupError }: {
           </HStack>
           {page === "api" && <Button title="清除已保存的 API 配置" role="destructive"
             disabled={busy} action={() => {
-              perform("settings", "无法清除 API 配置。", async () => {
-                if (!await Dialog.confirm({
-                  title: "清除已保存的 API 配置？",
-                  message: "清除后登录时需要重新填写 API ID 和 API Hash。",
-                  cancelLabel: "返回", confirmLabel: "清除",
-                })) return
+              void performConfirmed("settings", "无法清除 API 配置。", {
+                title: "清除已保存的 API 配置？",
+                message: "清除后登录时需要重新填写 API ID 和 API Hash。",
+                confirmLabel: "清除",
+              }, async () => {
                 clearSecret(API_KEY)
                 savedApiState.setValue(null)
                 setApiId("")
@@ -627,21 +631,12 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.2 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.3 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
       </>}
 
-      {busy && !exporting && operation !== "channels" &&
-        <Section>
-          <HStack spacing={10}>
-            <ProgressView />
-            <Text foregroundStyle="secondaryLabel">
-              {`正在${OPERATION_LABEL[operation!]}…`}
-            </Text>
-          </HStack>
-        </Section>}
     </List>
   </NavigationStack>
 }

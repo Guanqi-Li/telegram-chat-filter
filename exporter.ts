@@ -23,6 +23,7 @@ export async function readHistory(client: Telegram, channel: Channel, account: s
   let state = archive.read()
   let waitUntil = Date.now() + waitRemaining(account) * 1000
   let reported = ""
+  let failures = 0
   const report = (wait: number) => {
     const key = `${state.pages}/${state.count}/${state.complete}/${wait}`
     if (key === reported) return
@@ -42,11 +43,18 @@ export async function readHistory(client: Telegram, channel: Channel, account: s
       const page = await client.history(channel, state.cursor, signal)
       if (signal.aborted) return
       state = archive.advance(state, page)
+      failures = 0
     } catch (error) {
       const wait = waitSeconds(error)
-      if (!wait) throw error
-      rememberWait(account, wait)
-      waitUntil = Date.now() + (wait + 1) * 1000
+      if (wait) {
+        rememberWait(account, wait)
+        waitUntil = Date.now() + (wait + 1) * 1000
+        continue
+      }
+      // Transient connection failures are common on reconnect; retry a
+      // few times with backoff instead of making the user tap again.
+      if (++failures > 5 || signal.aborted) throw error
+      await sleep(1500 * failures, signal)
       continue
     }
     report(0)

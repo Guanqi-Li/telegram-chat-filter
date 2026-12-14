@@ -135,7 +135,9 @@ export function explain(error: unknown, fallback: string): string {
     if (error.message.startsWith("Telegram requires a payment")) return "Telegram 要求使用官方客户端完成该号码的付费验证码流程。"
     if (error.message.startsWith("No account is registered")) return "该手机号没有已注册的 Telegram 账号。"
   }
-  return fallback
+  const detail = error instanceof Error && error.message
+    ? `（${error.message.slice(0, 120)}）` : ""
+  return fallback + detail
 }
 
 // Set a deadline on library-internal calls too, including sign-in and dialog paging.
@@ -169,7 +171,6 @@ export class Telegram {
         this.client.connect(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            void this.client.destroy().catch(() => {})
             reject(Object.assign(new Error("Unable to connect"), { name: "TimeoutError" }))
           }, 25000)
         }),
