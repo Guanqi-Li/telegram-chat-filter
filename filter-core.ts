@@ -111,7 +111,10 @@ const CASE_FOLD: { [key: string]: string } = {"\u00b5":"\u03bc","\u00df":"ss","\
 const fold = (s: string) => Array.from(s, c => CASE_FOLD[c] ?? c.toLowerCase()).join("")
 export function filterRows(records: RecordItem[], keywords: string): { rows: Row[]; hits: number } {
   const keys = keywords.trim().split(/\s+/).filter(Boolean).map(fold)
-  const matches = (text: string) => !keys.length || keys.some(k => fold(text).includes(k))
+  // Ignore spaces when matching, so "你好" also matches "你 好" / "你　好".
+  // Punctuation and newlines are kept as-is.
+  const despaced = (text: string) => fold(text).replace(/[ \t\u3000]/g, "")
+  const matches = (text: string) => !keys.length || keys.some(k => despaced(text).includes(k))
   const rows: Row[] = []
   let hits = 0
   records.forEach((rec, index) => {
