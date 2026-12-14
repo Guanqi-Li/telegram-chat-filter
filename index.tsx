@@ -80,6 +80,13 @@ function ExporterView({ runtime, saved, startupError }: {
     if (!runtime.closing) noticeState.setValue({ kind, text })
   }
 
+  function toast(text: string) {
+    show("success", text)
+    setTimeout(() => {
+      if (noticeState.value?.text === text) noticeState.setValue(null)
+    }, 3000)
+  }
+
   function maskApiId(id: number) {
     const text = String(id)
     return text.length > 4 ? `${text.slice(0, 2)}•••${text.slice(-2)}` : text
@@ -306,11 +313,7 @@ function ExporterView({ runtime, saved, startupError }: {
         const done = archive.read()
         if (!controller.signal.aborted && done.complete) {
           checkpointState.setValue(done)
-          await Dialog.alert({
-            title: "历史读取完成",
-            message: `共 ${done.count} 条消息。现在可以点「保存 TXT」或「保存 JSON」。`,
-            buttonLabel: "好",
-          })
+          toast(`历史读取完成，共 ${done.count} 条，可以保存了`)
         }
       } catch (error) {
         if (!controller.signal.aborted) throw error
@@ -354,12 +357,7 @@ function ExporterView({ runtime, saved, startupError }: {
     perform("save", "文件保存失败，请检查剩余空间。", async () => {
       const archive = new Archive(PAGE_ROOT(), login.account, selected.id)
       const file = await saveJsonToDocuments(archive, selected)
-      await Dialog.alert({
-        title: "已保存",
-        message: `${file} 已保存到 Scripting 的文档目录，同名文件已覆盖。`,
-        buttonLabel: "好",
-      })
-      show("success", `已保存 ${file}`)
+      toast(`已保存到 Scripting 文档目录：${file}`)
     })
   }
 
@@ -629,7 +627,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.1 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.2 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
