@@ -82,6 +82,14 @@ function ExporterView({ runtime, saved, startupError }: {
 
   function toast(text: string) { show("success", text) }
 
+  function setStatus(text: string, revert = false) {
+    statusState.setValue(text)
+    if (revert) setTimeout(() => {
+      if (statusState.value === text && !runtime.operation)
+        statusState.setValue("Telegram 频道导出")
+    }, 4000)
+  }
+
   function maskApiId(id: number) {
     const text = String(id)
     return text.length > 4 ? `${text.slice(0, 2)}•••${text.slice(-2)}` : text
@@ -272,7 +280,7 @@ function ExporterView({ runtime, saved, startupError }: {
           statusState.setValue("当前账号没有已加入的频道")
         } else {
           toastPresented.setValue(false)
-          statusState.setValue(`已获取 ${latest.length} 个频道`)
+          setStatus(`已获取 ${latest.length} 个频道`, true)
         }
       } finally {
         delete runtime.channelsWork
@@ -297,10 +305,14 @@ function ExporterView({ runtime, saved, startupError }: {
   }
 
   function start() {
-    if (!login || !selected) return
-    // Immediate feedback in the title, before any async work.
-    statusState.setValue("正在获取聊天记录…")
-    perform("export", "获取中断，已保存的分页可在下次继续。", async () => {
+    if (!login || !selected || runtime.operation) return
+    const refetch = !!checkpoint?.complete
+    if (refetch) {
+      checkpointState.setValue(
+        { version: 1, pages: 0, cursor: 0, count: 0, complete: false })
+    }
+    setStatus(refetch ? "正在重新获取聊天记录…" : "正在获取聊天记录…")
+    setTimeout(() => perform("export", "获取中断，已保存的分页可在下次继续。", async () => {
       const controller = new AbortController()
       runtime.work = controller
       try {
@@ -325,21 +337,21 @@ function ExporterView({ runtime, saved, startupError }: {
         const done = archive.read()
         if (!controller.signal.aborted && done.complete) {
           checkpointState.setValue(done)
-          statusState.setValue(`获取完成，共 ${done.count} 条`)
+          setStatus(`获取完成，共 ${done.count} 条`, true)
           toast(`历史读取完成，共 ${done.count} 条，可以保存了`)
         }
       } catch (error) {
-        statusState.setValue("获取聊天记录失败")
+        setStatus("获取聊天记录失败", true)
         if (!controller.signal.aborted) throw error
       } finally {
         await closeClient(runtime)
         if (controller.signal.aborted && !runtime.closing) {
-          statusState.setValue("已暂停获取")
+          setStatus("已暂停获取", true)
           show("info", "已暂停，断点已保留，下次可继续。")
         }
         delete runtime.work
       }
-    })
+    }), 80)
   }
 
   function erase() {
@@ -505,14 +517,18 @@ function ExporterView({ runtime, saved, startupError }: {
 
         <Section header={<Text>导出</Text>}>
           <VStack alignment="leading" spacing={4}>
-            <Text font="title2" monospacedDigit>{`${checkpoint?.count ?? 0} 条`}</Text>
+            <HStack spacing={10}>
+              <Text font="title2" monospacedDigit>{`${checkpoint?.count ?? 0} 条`}</Text>
+              {exporting && <ProgressView />}
+              {exporting && <Text foregroundStyle="secondaryLabel">正在获取…</Text>}
+              <Spacer />
+            </HStack>
             <Text font="caption" foregroundStyle="secondaryLabel">
               {!selected ? "先选择一个频道" :
                 exporting ? "正在分页读取频道历史…" :
                 complete ? "历史已全部读取完成" :
                 hasProgress ? "有可继续的本地断点" : "将从最新消息读到最早可见的历史"}
             </Text>
-            {exporting && <ProgressView />}
           </VStack>
           {!exporting && <Button
             title={hasProgress && !complete ? "继续获取聊天记录" : "获取聊天记录"}
@@ -631,7 +647,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.3.3 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.3.4 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
