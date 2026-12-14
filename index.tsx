@@ -452,7 +452,6 @@ function ExporterView({ runtime, saved, startupError }: {
             <Spacer />
           </HStack>
           {!login && <Button title="登录 Telegram" systemImage="person.badge.key"
-            buttonStyle="borderedProminent" controlSize="large" disabled={busy}
             action={() => openCredentials("login")} />}
         </Section>
 
@@ -470,7 +469,7 @@ function ExporterView({ runtime, saved, startupError }: {
             </HStack> :
             <Text foregroundStyle="secondaryLabel">还没有选择频道</Text>}
           <Button title={selected ? "更换频道" : "选择频道"} systemImage="list.bullet"
-            disabled={!login || busy} action={() => {
+            disabled={!login} action={() => {
               noticeState.setValue(null)
               pageState.setValue("channels")
               if (!channels.value.length) loadChannels()
@@ -491,10 +490,10 @@ function ExporterView({ runtime, saved, startupError }: {
           {!exporting && <Button
             title={hasProgress && !complete ? "继续导出" : "开始导出"}
             systemImage="arrow.down.circle.fill"
-            buttonStyle="borderedProminent" controlSize="large"
+           
             disabled={!selected || busy || complete} action={start} />}
           {exporting && <Button title="暂停导出" systemImage="pause.circle.fill"
-            buttonStyle="bordered" controlSize="large"
+           
             action={() => runtime.work?.abort()} />}
           {(hasProgress || complete) && <Button
             title="清除本频道进度…" systemImage="trash" role="destructive"
@@ -511,10 +510,11 @@ function ExporterView({ runtime, saved, startupError }: {
         </Section>
 
         <Section>
-          <Button title="设置" systemImage="gearshape" disabled={busy} action={() => {
+          <Button title="设置" systemImage="gearshape" action={() => {
             noticeState.setValue(null)
             pageState.setValue("settings")
           }} />
+          <Button title="关闭脚本" systemImage="xmark.circle" action={() => { void goBack() }} />
         </Section>
       </>}
 
@@ -599,12 +599,11 @@ function ExporterView({ runtime, saved, startupError }: {
             <TextField title="手机号" prompt="含国际区号，例如 +86…" value={phone}
               onChanged={setPhone} disabled={busy} />
             <Button title={operation === "login" ? "正在登录…" : "继续登录"}
-              buttonStyle="borderedProminent" controlSize="large"
+             
               disabled={busy} action={signIn} />
           </Section> :
           <Section>
-            <Button title="保存 API 配置" buttonStyle="borderedProminent"
-              controlSize="large" disabled={busy}
+            <Button title="保存 API 配置" disabled={busy}
               action={() => {
                 Keyboard.hide()
                 perform("settings", "无法保存 API 配置。", async () => {
@@ -644,7 +643,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.2 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.3 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>
