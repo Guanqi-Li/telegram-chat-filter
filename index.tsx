@@ -92,7 +92,7 @@ function ExporterView({ runtime, saved, startupError }: {
       .filter(channel => !search || channel.name.toLowerCase().includes(search) ||
         (channel.username && ("@" + channel.username.toLowerCase()).includes(search)))
       .sort((a, b) => a.name.localeCompare(b.name, "zh-Hans"))
-    visibleChannels.setValue(filtered.slice(0, 200))
+    visibleChannels.setValue(filtered.slice(0, 100))
   }
 
   function updateChannels(list: Channel[]) {
@@ -252,10 +252,9 @@ function ExporterView({ runtime, saved, startupError }: {
           if (runtime.closing) return
           for (const channel of batch) found.set(channel.id, channel)
           const now = Date.now()
-          if (now - lastPaint >= 600) {
+          if (now - lastPaint >= 800) {
             lastPaint = now
             updateChannels([...found.values()])
-            show("info", `正在读取频道…已找到 ${found.size} 个`)
           }
         }, controller.signal)
         if (runtime.closing) return
@@ -494,7 +493,7 @@ function ExporterView({ runtime, saved, startupError }: {
               }
               noticeState.setValue(null)
               pageState.setValue("channels")
-              if (!channels.value.length) loadChannels()
+              if (!channels.value.length) setTimeout(loadChannels, 350)
             }} />
         </Section>
 
@@ -551,8 +550,8 @@ function ExporterView({ runtime, saved, startupError }: {
               disabled={busy} action={loadChannels} />}
         </Section>
         <Section header={<Text>{`已加入的频道（${channels.value.length}）`}</Text>}
-          footer={channels.value.length > 200 && !query ?
-            <Text>频道较多，只显示前 200 个，用上方搜索找其余频道。</Text> : undefined}>
+          footer={channels.value.length > 100 && !query ?
+            <Text>频道较多，只显示前 100 个，用上方搜索找其余频道。</Text> : undefined}>
           <ForEach data={visibleChannels} builder={(channel: Channel) =>
             <Button key={channel.id} action={() => select(channel)}>
               <HStack spacing={8}>
@@ -663,7 +662,7 @@ function ExporterView({ runtime, saved, startupError }: {
           <Button title="删除导出缓存…" disabled={busy}
             role="destructive" action={clearArchives} />
         </Section>
-        <Section footer={<Text>Telegram 频道导出 1.1.6 · 凭据与会话只存在本机钥匙串</Text>}>
+        <Section footer={<Text>Telegram 频道导出 1.1.7 · 凭据与会话只存在本机钥匙串</Text>}>
           <Label title={login ? `当前账号：${login.label}` : "当前未登录"}
             systemImage="person.crop.circle" />
         </Section>

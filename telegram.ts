@@ -237,11 +237,11 @@ export class Telegram {
       let offsetId = 0
       let offsetDate = 0
       let offsetPeer: Api.TypeInputPeer = new Api.InputPeerEmpty()
-      for (let page = 0; page < 30; page++) {
+      for (let page = 0; page < 60; page++) {
         if (signal?.aborted) return
         const result: Api.messages.TypeDialogs = await this.client.invoke(new Api.messages.GetDialogs({
           excludePinned: false, folderId, offsetDate, offsetId, offsetPeer,
-          limit: 100, hash: bigInt.zero,
+          limit: 50, hash: bigInt.zero,
         }), undefined, { abortSignal: signal })
         if (!("dialogs" in result) || !result.dialogs.length) break
 
@@ -266,7 +266,7 @@ export class Telegram {
         }
         onBatch([...found.values()])
 
-        if (result.dialogs.length < 100) break
+        if (result.dialogs.length < 50) break
         const last: Api.TypeDialog = result.dialogs[result.dialogs.length - 1]
         if (!(last instanceof Api.Dialog)) break
         const top = result.messages.find((message: Api.TypeMessage) => message.id === last.topMessage)
